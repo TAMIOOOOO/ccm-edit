@@ -8,65 +8,50 @@ import {
     StandardFonts,
     rgb
 } from "pdf-lib";
-pdfjsLib.GlobalWorkerOptions.workerSrc = workerSrc;
 
 import {
     extractPlannedIntervention,
-    renderPlannedIntervention
+    resetPlannedIntervention,
+    findConditionHeader,
+    findSymptomHeader
 } from "./plannedIntervention.js";
 
-// Stores extracted pages
+import {
+    findConditionText,
+    getConditionText,
+    replaceConditionText,
+    findSymptomText,
+    getSymptomText,
+    replaceSymptomText
+} from "./interventionRow.js";
+
+pdfjsLib.GlobalWorkerOptions.workerSrc =
+    workerSrc;
+
+
 const extractedPages = [];
 
-// Stores the Care Plan information.
-// "Care Plan Updated" appears on every page of this report, so this is a
-// LIST of occurrences (one per page it was found on), not a single value.
+
 const documentData = {
     carePlan: {
         date: "",
         occurrences: []
-    },
-
-    plannedIntervention: [
-    {
-        page: 1,
-        rows: [
-            {
-                condition: "Essential (primary) hypertension",
-                symptom: "Numbness",
-                intervention: "Encourage patients to monitor their blood pressure at home to track their progress.",
-                responsible: "Self",
-                outcome: "Improved current symptoms",
-                timeframe: "4 weeks",
-                prognosis: "Good"
-            },
-            {
-                condition: "Hyperlipidemia",
-                symptom: "Yellow discoloration (eyes/skin)",
-                intervention: "Limiting refined carbohydrates and sugar.",
-                responsible: "Self",
-                outcome: "Improved cardiovascular health",
-                timeframe: "4 weeks",
-                prognosis: "Good"
-            }
-        ]
     }
-]
 };
 
-// ---------------- UI ----------------
 
 document.querySelector("#app").innerHTML = `
-<header>
-    <h2>PDF Editor</h2>
-</header>
+
+<h3>PDF EDITOR</h3>
+
 
 <div id="editorArea">
 
     <input
         type="file"
         id="pdfFile"
-        accept="application/pdf">
+        accept="application/pdf"
+    >
 
     <button id="uploadBtn">
         Upload PDF
@@ -75,382 +60,1029 @@ document.querySelector("#app").innerHTML = `
     <hr>
 
     <div id="editorSection">
+
         <p>Care Plan Updated</p>
 
         <input
             id="careplanInput"
             type="text"
-            placeholder="MM/DD/YYYY">
+            placeholder="MM/DD/YYYY"
+        >
 
         <button id="careplanDate">
             Change Care Plan
         </button>
-    </div>
-    <div id="editorSection" class="card">
 
-    <h3>Planned Intervention</h3>
+        <hr>
 
-    <div class="field">
-        <label>Chronic Condition</label>
+        <p>Condition Header</p>
 
-        <select id="chronicConditions"></select>
-    </div>
+        <button id="conditionUnderline">
+            Change Condition Underline
+        </button>
+        <hr>
 
-    <div class="field">
-        <label>Symptom</label>
-        <textarea id="symptom" rows="2" readonly></textarea>
-    </div>
+        <p>Symptom Header</p>
 
-    <div class="field">
-        <label>Planned Intervention</label>
-        <textarea id="intervention" rows="5" readonly></textarea>
-    </div>
-
-    <div class="grid">
-
-        <div class="field">
-            <label>Responsible</label>
-            <input id="responsible" readonly>
-        </div>
-
-        <div class="field">
-            <label>Time Frame</label>
-            <input id="timeframe" readonly>
-        </div>
+        <button id="symptomButton">
+            Change Symptom
+        </button>
 
     </div>
-
-    <div class="field">
-        <label>Desired Outcome</label>
-        <textarea id="outcome" rows="2" readonly></textarea>
-    </div>
-
-    <div class="field">
-        <label>Prognosis</label>
-        <input id="prognosis" readonly>
-    </div>
-    <button id="applyPlannedInterventionBtn">
-    Apply Planned Intervention
-</button>
 
 </div>
 
-</div>
 
 <main id="content">
+
     <div id="pdfContainer"></div>
+
 </main>
+
 `;
 
-// ---------------- Elements ----------------
 
-const uploadBtn = document.getElementById("uploadBtn");
-const fileInput = document.getElementById("pdfFile");
-const pdfContainer = document.getElementById("pdfContainer");
-
-const careplanInput = document.getElementById("careplanInput");
-const careplanBtn = document.getElementById("careplanDate");
-const chronicConditions =
-    document.getElementById("chronicConditions");
-
-const symptom =
-    document.getElementById("symptom");
-
-const intervention =
-    document.getElementById("intervention");
-
-const responsible =
-    document.getElementById("responsible");
-
-const outcome =
-    document.getElementById("outcome");
-
-const timeframe =
-    document.getElementById("timeframe");
-
-const prognosis =
-    document.getElementById("prognosis");
-
-// ---------------- Change Date ----------------
-
-careplanBtn.addEventListener("click", async () => {
-
-    const newDate = careplanInput.value.trim();
-
-    if (!newDate) {
-        alert("Please enter a date.");
-        return;
-    }
-
-    if (!documentData.carePlan.occurrences.length) {
-        alert("No Care Plan date was found on the uploaded PDF, so there's nothing to replace. Upload a PDF first.");
-        return;
-    }
-
-    documentData.carePlan.date = newDate;
-
-    await replaceCarePlanDate();
-
-});
-
-const applyBtn = document.getElementById("applyPlannedInterventionBtn");
-
-applyBtn.addEventListener("click", () => {
-
-    const selectedCondition =
-        document.getElementById("chronicConditions").value;
-
-    // Find the chosen row
-    const row = documentData.plannedIntervention[0].rows.find(r =>
-        r.condition === selectedCondition
+const uploadBtn =
+    document.getElementById(
+        "uploadBtn"
     );
 
-    if (!row) {
-        alert("Please select a condition.");
-        return;
-    }
 
-    // Tell the renderer to draw ONLY this row
-    documentData.plannedIntervention[0].rows = [row];
+const fileInput =
+    document.getElementById(
+        "pdfFile"
+    );
 
-    alert("Planned intervention updated.");
 
-});
+const pdfContainer =
+    document.getElementById(
+        "pdfContainer"
+    );
 
-// ---------------- Upload PDF ----------------
 
-uploadBtn.addEventListener("click", async () => {
+const careplanInput =
+    document.getElementById(
+        "careplanInput"
+    );
 
-    if (!fileInput.files.length) {
-        alert("Please choose a PDF.");
-        return;
-    }
 
-    extractedPages.length = 0;
-    pdfContainer.innerHTML = "";
+const careplanBtn =
+    document.getElementById(
+        "careplanDate"
+    );
 
-    documentData.carePlan = {
-    date: "",
-    occurrences: []
-    };
 
-    
+const conditionUnderlineBtn =
+    document.getElementById(
+        "conditionUnderline"
+    );
 
-    const file = fileInput.files[0];
-    const arrayBuffer = await file.arrayBuffer();
+const symptomBtn =
+    document.getElementById(
+        "symptomButton"
+    );
 
-    const pdf = await pdfjsLib.getDocument({
-        data: arrayBuffer
-    }).promise;
+// ---------------------------------------------------------
+// Change Care Plan date
+// ---------------------------------------------------------
 
-    for (let pageNumber = 1; pageNumber <= pdf.numPages; pageNumber++) {
+careplanBtn.addEventListener(
+    "click",
+    async () => {
 
-        const page = await pdf.getPage(pageNumber);
+        const newDate =
+            careplanInput.value.trim();
 
-        await renderPage(page);
 
-    }
+        if (!newDate) {
 
-    console.log("Extracted Pages");
-    console.log(extractedPages);
+            alert(
+                "Please enter a date."
+            );
 
-    console.log("Care Plan");
-    console.log(documentData.carePlan);
-
-});
-
-// ---------------- Render Page ----------------
-
-function loadConditions() {
-
-    chronicConditions.innerHTML = "";
-
-    const rows = documentData.plannedIntervention[0].rows;
-
-    rows.forEach((row, index) => {
-
-        const option = document.createElement("option");
-
-        option.value = index;
-        option.textContent = row.condition;
-
-        chronicConditions.appendChild(option);
-
-    });
-
-    showCondition(0);
-
-}
-
-function showCondition(index) {
-
-    const row =
-        documentData.plannedIntervention[0].rows[index];
-
-    symptom.value = row.symptom;
-    intervention.value = row.intervention;
-    responsible.value = row.responsible;
-    outcome.value = row.outcome;
-    timeframe.value = row.timeframe;
-    prognosis.value = row.prognosis;
-
-}
-chronicConditions.addEventListener("change", () => {
-
-    showCondition(chronicConditions.value);
-
-});
-
-async function renderPage(page) {
-
-    const scale = 1.5;
-    const viewport = page.getViewport({ scale });
-
-    const pageDiv = document.createElement("div");
-    pageDiv.className = "page";
-
-    const canvas = document.createElement("canvas");
-    const ctx = canvas.getContext("2d");
-
-    canvas.width = viewport.width;
-    canvas.height = viewport.height;
-
-    pageDiv.appendChild(canvas);
-    pdfContainer.appendChild(pageDiv);
-
-    await page.render({
-        canvasContext: ctx,
-        viewport
-    }).promise;
-
-    const textContent = await page.getTextContent();
-
-    const pageData = textContent.items.map(item => ({
-        text: item.str,
-        x: item.transform[4],
-        y: item.transform[5],
-        width: item.width,
-        height: item.height,
-        font: item.fontName
-    }));
-    const plannedRows = extractPlannedIntervention(pageData);
-
-    if (plannedRows.length) {
-        documentData.plannedIntervention.push({
-            page: page.pageNumber,
-            rows: plannedRows
-        });
-
-        console.log("Planned Intervention");
-        console.log(plannedRows);
-    }
-
-    extractedPages.push({
-        page: page.pageNumber,
-        items: pageData
-    });
-
-    parsePage(page.pageNumber, pageData);
-
-}
-
-// ---------------- Parse PDF ----------------
-
-function parsePage(pageNumber, items) {
-
-    for (let i = 0; i < items.length; i++) {
-
-        const item = items[i];
-
-        // Look for either place the date shows up: the header field
-        // ("Care Plan Updated:") and the summary box ("Care Plan Complete").
-        const labels = ["Care Plan Updated", "Care Plan Complete", "Care plan updated"];
-        const matchedLabel = labels.find(label => item.text.includes(label));
-
-        if (matchedLabel) {
-
-            console.log(`Label found: "${matchedLabel}" on page ${pageNumber}`);
-
-            // Search forward until we find a valid date
-            const dateItem = items.find(candidate =>
-    /^\d{2}[/-]\d{2}[/-]\d{4}$/.test(candidate.text) &&
-    candidate.x > item.x &&
-    candidate.x < item.x + 120 &&      // adjust as needed
-    Math.abs(candidate.y - item.y) < 3
-);
-
-if (dateItem) {
-    documentData.carePlan.date = dateItem.text;
-
-    documentData.carePlan.occurrences.push({
-        page: pageNumber,
-        x: dateItem.x,
-        y: dateItem.y,
-        width: dateItem.width,
-        height: dateItem.height
-    });
-
-    careplanInput.value = dateItem.text;
-}
-
+            return;
         }
 
+
+        if (
+            !documentData
+                .carePlan
+                .occurrences
+                .length
+        ) {
+
+            alert(
+                "Upload a PDF first."
+            );
+
+            return;
+        }
+
+
+        documentData.carePlan.date =
+            newDate;
+
+
+        await replaceCarePlanDate();
     }
+);
 
-}
 
-async function replaceCarePlanDate() {
-    console.log("replaceCarePlanDate()");
-    if (!fileInput.files.length) {
-        alert("Upload a PDF first.");
-        return;
+// ---------------------------------------------------------
+// Change Condition
+// ---------------------------------------------------------
+
+conditionUnderlineBtn.addEventListener(
+    "click",
+    async () => {
+
+        if (
+            !fileInput.files.length
+        ) {
+
+            alert(
+                "Upload a PDF first."
+            );
+
+            return;
+        }
+
+
+        await changeConditionUnderline();
     }
+);
 
-    const file = fileInput.files[0];
 
-    const bytes = await file.arrayBuffer();
+// ---------------------------------------------------------
+// Upload PDF
+// ---------------------------------------------------------
 
-    const pdfDoc = await PDFDocument.load(bytes);
+uploadBtn.addEventListener(
+    "click",
+    async () => {
 
-    const pages = pdfDoc.getPages();
+        if (
+            !fileInput.files.length
+        ) {
 
-    const font = await pdfDoc.embedFont(StandardFonts.Helvetica);
+            alert(
+                "Please choose a PDF."
+            );
 
-    // Replace every occurrence of the date, on every page it appears on.
-    // ---------------- Planned Intervention ----------------
+            return;
+        }
 
-    for (const table of documentData.plannedIntervention) {
 
-        const page = pages[table.page - 1];
+        extractedPages.length = 0;
 
-        renderPlannedIntervention(
-            page,
-            table.rows,
-            font
+
+        resetPlannedIntervention();
+
+
+        pdfContainer.innerHTML = "";
+
+
+        documentData.carePlan = {
+            date: "",
+            occurrences: []
+        };
+
+
+        careplanInput.value = "";
+
+
+        const file =
+            fileInput.files[0];
+
+
+        const arrayBuffer =
+            await file.arrayBuffer();
+
+
+        const pdf =
+            await pdfjsLib
+                .getDocument({
+                    data: arrayBuffer
+                })
+                .promise;
+
+
+        for (
+            let pageNumber = 1;
+            pageNumber <= pdf.numPages;
+            pageNumber++
+        ) {
+
+            const page =
+                await pdf.getPage(
+                    pageNumber
+                );
+
+
+            await renderPage(
+                page
+            );
+        }
+    }
+);
+
+symptomBtn.addEventListener(
+    "click",
+    async () => {
+
+        if (
+            !fileInput.files.length
+        ) {
+
+            alert(
+                "Upload a PDF first."
+            );
+
+            return;
+        }
+
+        await changeSymptomText();
+    }
+);
+
+
+// ---------------------------------------------------------
+// Render PDF page
+// ---------------------------------------------------------
+
+async function renderPage(
+    page
+) {
+
+    const scale = 1.5;
+
+
+    const viewport =
+        page.getViewport({
+            scale
+        });
+
+
+    const pageDiv =
+        document.createElement(
+            "div"
         );
 
-    }
 
-    const pdfBytes = await pdfDoc.save();
+    pageDiv.className =
+        "page";
 
-    const blob = new Blob([pdfBytes], {
 
-        type: "application/pdf"
+    const canvas =
+        document.createElement(
+            "canvas"
+        );
+
+
+    const ctx =
+        canvas.getContext(
+            "2d"
+        );
+
+
+    canvas.width =
+        viewport.width;
+
+
+    canvas.height =
+        viewport.height;
+
+
+    pageDiv.appendChild(
+        canvas
+    );
+
+
+    pdfContainer.appendChild(
+        pageDiv
+    );
+
+
+    await page.render({
+
+        canvasContext:
+            ctx,
+
+        viewport
+
+    }).promise;
+
+
+    const textContent =
+        await page.getTextContent();
+
+
+    const pageData =
+        textContent.items.map(
+            item => ({
+
+                text:
+                    item.str,
+
+                x:
+                    item.transform[4],
+
+                y:
+                    item.transform[5],
+
+                width:
+                    item.width,
+
+                height:
+                    item.height,
+
+                font:
+                    item.fontName
+
+            })
+        );
+
+
+    extractPlannedIntervention(
+        pageData,
+        page.pageNumber
+    );
+
+
+    const conditionHeader =
+        findConditionHeader(
+            pageData
+        );
+
+
+    const symptomHeader =
+        findSymptomHeader(
+            pageData
+        );
+        if (conditionHeader) {
+
+    const conditionItems =
+        findConditionText(
+            pageData,
+            conditionHeader
+        );
+
+    console.log(
+        "Condition text:",
+        getConditionText(
+            pageData,
+            conditionHeader
+        )
+    );
+
+    console.log(
+        "Condition items:",
+        conditionItems
+    );
+}
+
+
+if (symptomHeader) {
+
+    const symptomItems =
+        findSymptomText(
+            pageData,
+            symptomHeader
+        );
+
+    console.log(
+        "Symptom text:",
+        getSymptomText(
+            pageData,
+            symptomHeader
+        )
+    );
+
+    console.log(
+        "Symptom items:",
+        symptomItems
+    );
+}
+
+
+    extractedPages.push({
+
+        page:
+            page.pageNumber,
+
+        items:
+            pageData,
+
+        conditionHeader,
+
+        symptomHeader
 
     });
 
-    const url = URL.createObjectURL(blob);
 
-    const a = document.createElement("a");
+    parsePage(
+        page.pageNumber,
+        pageData
+    );
+}
 
-    a.href = url;
 
-    a.download = "edited.pdf";
+// ---------------------------------------------------------
+// Parse Care Plan date
+// ---------------------------------------------------------
+
+function parsePage(
+    pageNumber,
+    items
+) {
+
+    const labels = [
+
+        "Care Plan Updated",
+
+        "Care Plan Complete"
+
+    ];
+
+
+    for (
+        let i = 0;
+        i < items.length;
+        i++
+    ) {
+
+        const item =
+            items[i];
+
+
+        const matchedLabel =
+            labels.find(
+                label =>
+                    item.text.includes(
+                        label
+                    )
+            );
+
+
+        if (!matchedLabel) {
+            continue;
+        }
+
+
+        for (
+            let j = i + 1;
+            j < items.length;
+            j++
+        ) {
+
+            const candidate =
+                items[j]
+                    .text
+                    .trim();
+
+
+            if (!candidate) {
+                continue;
+            }
+
+
+            if (
+                /^\d{2}[/-]\d{2}[/-]\d{4}$/
+                    .test(candidate)
+            ) {
+
+                documentData
+                    .carePlan
+                    .date =
+                    candidate;
+
+
+                documentData
+                    .carePlan
+                    .occurrences
+                    .push({
+
+                        page:
+                            pageNumber,
+
+                        x:
+                            items[j].x,
+
+                        y:
+                            items[j].y,
+
+                        width:
+                            items[j].width,
+
+                        height:
+                            items[j].height
+
+                    });
+
+
+                careplanInput.value =
+                    candidate;
+
+
+                break;
+            }
+        }
+    }
+}
+
+
+// ---------------------------------------------------------
+// Replace Care Plan date
+// ---------------------------------------------------------
+
+async function replaceCarePlanDate() {
+
+    if (
+        !fileInput.files.length
+    ) {
+
+        alert(
+            "Upload a PDF first."
+        );
+
+        return;
+    }
+
+
+    const file =
+        fileInput.files[0];
+
+
+    const bytes =
+        await file.arrayBuffer();
+
+
+    const pdfDoc =
+        await PDFDocument.load(
+            bytes
+        );
+
+
+    const pages =
+        pdfDoc.getPages();
+
+
+    const font =
+        await pdfDoc.embedFont(
+            StandardFonts.Helvetica
+        );
+
+
+    for (
+        const occurrence
+        of documentData
+            .carePlan
+            .occurrences
+    ) {
+
+        const page =
+            pages[
+                occurrence.page - 1
+            ];
+
+
+        if (!page) {
+            continue;
+        }
+
+
+        const fontSize =
+            occurrence.height ||
+            9;
+
+
+        const x =
+            occurrence.x;
+
+
+        const y =
+            occurrence.y;
+
+
+        page.drawRectangle({
+
+            x:
+                x - 1,
+
+            y:
+                y - 1.5,
+
+            width:
+                occurrence.width + 10,
+
+            height:
+                fontSize ,
+
+            color:
+                rgb(1, 0, 0),
+
+        });
+
+
+        page.drawText(
+            documentData
+                .carePlan
+                .date,
+            {
+
+                x,
+
+                y,
+
+                size:
+                    fontSize,
+
+                font,
+
+                color:
+                    rgb(0, 0, 0)
+
+            }
+        );
+    }
+
+
+    await downloadPdf(
+        pdfDoc,
+        "edited-care-plan.pdf"
+    );
+}
+
+
+// ---------------------------------------------------------
+// Change Condition text
+// ---------------------------------------------------------
+
+async function changeConditionUnderline() {
+
+    if (
+        !extractedPages.length
+    ) {
+
+        alert(
+            "Upload a PDF first."
+        );
+
+        return;
+    }
+
+
+    /*
+     * Find the page containing
+     * the Condition header.
+     */
+
+    const headerPage =
+        extractedPages.find(
+            page =>
+                page.conditionHeader
+        );
+
+
+    if (!headerPage) {
+
+        alert(
+            "The Condition header could not be detected."
+        );
+
+        return;
+    }
+
+
+    const conditionHeader =
+        headerPage.conditionHeader;
+
+
+    /*
+     * Find the text underneath
+     * the Condition header.
+     */
+
+    const conditionItems =
+        findConditionText(
+            headerPage.items,
+            conditionHeader
+        );
+
+
+    if (!conditionItems.length) {
+
+        alert(
+            "The Condition text underneath the header could not be detected."
+        );
+
+        return;
+    }
+
+
+    /*
+     * Get the existing condition.
+     */
+
+    const currentCondition =
+        getConditionText(
+            headerPage.items,
+            conditionHeader
+        );
+
+
+    /*
+     * Ask what the new condition
+     * should be.
+     */
+
+    const newCondition =
+        prompt(
+            "Enter the new Condition:",
+            currentCondition
+        );
+
+
+    if (
+        newCondition === null
+    ) {
+        return;
+    }
+
+
+    const trimmedCondition =
+        newCondition.trim();
+
+
+    if (!trimmedCondition) {
+
+        alert(
+            "Please enter a Condition."
+        );
+
+        return;
+    }
+
+
+    /*
+     * Load the original PDF.
+     */
+
+    const file =
+        fileInput.files[0];
+
+
+    const bytes =
+        await file.arrayBuffer();
+
+
+    const pdfDoc =
+        await PDFDocument.load(
+            bytes
+        );
+
+
+    const pages =
+        pdfDoc.getPages();
+
+
+    const page =
+        pages[
+            headerPage.page - 1
+        ];
+
+
+    if (!page) {
+
+        alert(
+            "The PDF page could not be found."
+        );
+
+        return;
+    }
+
+
+    /*
+     * Replace the Condition text.
+     */
+
+    const changed =
+        await replaceConditionText(
+
+            pdfDoc,
+
+            page,
+
+            headerPage.items,
+
+            conditionHeader,
+
+            trimmedCondition
+
+        );
+
+
+    if (!changed) {
+        return;
+    }
+
+
+    /*
+     * Download the edited PDF.
+     */
+
+    await downloadPdf(
+        pdfDoc,
+        "condition-edited.pdf"
+    );
+}
+
+// ---------------------------------------------------------
+// Change Symptom text
+// ---------------------------------------------------------
+
+async function changeSymptomText() {
+
+    if (
+        !extractedPages.length
+    ) {
+
+        alert(
+            "Upload a PDF first."
+        );
+
+        return;
+    }
+
+    const headerPage =
+        extractedPages.find(
+            page =>
+                page.symptomHeader
+        );
+
+    if (!headerPage) {
+
+        alert(
+            "The Symptom header could not be detected."
+        );
+
+        return;
+    }
+
+    const symptomHeader =
+        headerPage.symptomHeader;
+
+    const symptomItems =
+        findSymptomText(
+            headerPage.items,
+            symptomHeader
+        );
+
+    if (!symptomItems.length) {
+
+        alert(
+            "The Symptom text underneath the header could not be detected."
+        );
+
+        return;
+    }
+
+    const currentSymptom =
+        getSymptomText(
+            headerPage.items,
+            symptomHeader
+        );
+
+    const newSymptom =
+        prompt(
+            "Enter the new Symptom:",
+            currentSymptom
+        );
+
+    if (
+        newSymptom === null
+    ) {
+        return;
+    }
+
+    const trimmedSymptom =
+        newSymptom.trim();
+
+    if (!trimmedSymptom) {
+
+        alert(
+            "Please enter a Symptom."
+        );
+
+        return;
+    }
+
+    const file =
+        fileInput.files[0];
+
+    const bytes =
+        await file.arrayBuffer();
+
+    const pdfDoc =
+        await PDFDocument.load(
+            bytes
+        );
+
+    const pages =
+        pdfDoc.getPages();
+
+    const page =
+        pages[
+            headerPage.page - 1
+        ];
+
+    if (!page) {
+
+        alert(
+            "The PDF page could not be found."
+        );
+
+        return;
+    }
+
+    const changed =
+        await replaceSymptomText(
+            pdfDoc,
+            page,
+            headerPage.items,
+            symptomHeader,
+            trimmedSymptom
+        );
+
+    if (!changed) {
+        return;
+    }
+
+    await downloadPdf(
+        pdfDoc,
+        "symptom-edited.pdf"
+    );
+}
+
+// ---------------------------------------------------------
+// Download PDF
+// ---------------------------------------------------------
+
+async function downloadPdf(
+    pdfDoc,
+    filename
+) {
+
+    const pdfBytes =
+        await pdfDoc.save();
+
+
+    const blob =
+        new Blob(
+            [pdfBytes],
+            {
+                type:
+                    "application/pdf"
+            }
+        );
+
+
+    const url =
+        URL.createObjectURL(
+            blob
+        );
+
+
+    const a =
+        document.createElement(
+            "a"
+        );
+
+
+    a.href =
+        url;
+
+
+    a.download =
+        filename;
+
+
+    document.body.appendChild(
+        a
+    );
+
 
     a.click();
 
-    URL.revokeObjectURL(url);
 
+    a.remove();
+
+
+    setTimeout(
+        () =>
+            URL.revokeObjectURL(
+                url
+            ),
+        1000
+    );
 }
-
-loadConditions();

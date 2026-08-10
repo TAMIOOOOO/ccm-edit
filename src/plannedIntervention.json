@@ -1,0 +1,92 @@
+{
+  "plannedInterventions": [
+    {
+      "condition": "Hypertension",
+      "header": "Hypertension",
+      "interventions": [
+        "Monitor blood pressure regularly.",
+        "Encourage adherence to prescribed medications.",
+        "Encourage a low-sodium diet.",
+        "Encourage regular physical activity.",
+        "Monitor for symptoms or complications."
+      ]
+    },
+    {
+      "condition": "Diabetes Mellitus",
+      "header": "Diabetes Mellitus",
+      "interventions": [
+        "Monitor blood glucose levels regularly.",
+        "Encourage adherence to prescribed medications.",
+        "Encourage appropriate dietary management.",
+        "Encourage regular physical activity.",
+        "Monitor for signs and symptoms of complications."
+      ]
+    },
+    {
+      "condition": "Hyperlipidemia",
+      "header": "Hyperlipidemia",
+      "interventions": [
+        "Monitor lipid levels as ordered.",
+        "Encourage a heart-healthy diet.",
+        "Encourage regular physical activity.",
+        "Encourage adherence to prescribed medications.",
+        "Monitor for cardiovascular risk factors."
+      ]
+    },
+    {
+      "condition": "Chronic Kidney Disease",
+      "header": "Chronic Kidney Disease",
+      "interventions": [
+        "Monitor renal function as ordered.",
+        "Monitor blood pressure regularly.",
+        "Encourage adherence to prescribed medications.",
+        "Encourage appropriate dietary management.",
+        "Monitor for signs of worsening renal function."
+      ]
+    },
+    {
+      "condition": "Chronic Obstructive Pulmonary Disease",
+      "header": "Chronic Obstructive Pulmonary Disease",
+      "interventions": [
+        "Monitor respiratory status.",
+        "Encourage adherence to prescribed medications.",
+        "Encourage avoidance of respiratory irritants.",
+        "Encourage appropriate physical activity as tolerated.",
+        "Monitor for worsening respiratory symptoms."
+      ]
+    },
+    {
+      "condition": "Congestive Heart Failure",
+      "header": "Congestive Heart Failure",
+      "interventions": [
+        "Monitor for shortness of breath and edema.",
+        "Monitor weight regularly.",
+        "Encourage adherence to prescribed medications.",
+        "Encourage appropriate sodium and fluid management.",
+        "Monitor for signs of worsening heart failure."
+      ]
+    },
+    {
+      "condition": "Coronary Artery Disease",
+      "header": "Coronary Artery Disease",
+      "interventions": [
+        "Monitor cardiovascular symptoms.",
+        "Encourage adherence to prescribed medications.",
+        "Encourage a heart-healthy diet.",
+        "Encourage regular physical activity as tolerated.",
+        "Monitor cardiovascular risk factors."
+      ]
+    },
+    {
+      "condition": "Depression",
+      "header": "Depression",
+      "interventions": [
+        "Monitor mood and behavioral changes.",
+        "Encourage adherence to prescribed medications.",
+        "Encourage participation in appropriate activities.",
+        "Monitor for worsening depressive symptoms.",
+        "Encourage appropriate follow-up with healthcare providers."
+      ]
+    }
+  ]
+}
