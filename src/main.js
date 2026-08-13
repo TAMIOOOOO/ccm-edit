@@ -13,7 +13,8 @@ import {
     extractPlannedIntervention,
     resetPlannedIntervention,
     findConditionHeader,
-    findSymptomHeader
+    findSymptomHeader,
+    findInterventionHeader
 } from "./plannedIntervention.js";
 
 import {
@@ -22,7 +23,10 @@ import {
     replaceConditionText,
     findSymptomText,
     getSymptomText,
-    replaceSymptomText
+    replaceSymptomText,
+    findInterventionText,
+    getInterventionText,
+    replaceInterventionText
 } from "./interventionRow.js";
 
 pdfjsLib.GlobalWorkerOptions.workerSrc =
@@ -80,12 +84,21 @@ document.querySelector("#app").innerHTML = `
         <button id="conditionUnderline">
             Change Condition Underline
         </button>
+
         <hr>
 
         <p>Symptom Header</p>
 
         <button id="symptomButton">
             Change Symptom
+        </button>
+
+        <hr>
+
+        <p>Planned Intervention Header</p>
+
+        <button id="interventionButton">
+            Change Intervention
         </button>
 
     </div>
@@ -137,10 +150,18 @@ const conditionUnderlineBtn =
         "conditionUnderline"
     );
 
+
 const symptomBtn =
     document.getElementById(
         "symptomButton"
     );
+
+
+const interventionBtn =
+    document.getElementById(
+        "interventionButton"
+    );
+
 
 // ---------------------------------------------------------
 // Change Care Plan date
@@ -286,6 +307,7 @@ uploadBtn.addEventListener(
     }
 );
 
+
 symptomBtn.addEventListener(
     "click",
     async () => {
@@ -301,7 +323,29 @@ symptomBtn.addEventListener(
             return;
         }
 
+
         await changeSymptomText();
+    }
+);
+
+
+interventionBtn.addEventListener(
+    "click",
+    async () => {
+
+        if (
+            !fileInput.files.length
+        ) {
+
+            alert(
+                "Upload a PDF first."
+            );
+
+            return;
+        }
+
+
+        await changeInterventionText();
     }
 );
 
@@ -419,50 +463,87 @@ async function renderPage(
         findSymptomHeader(
             pageData
         );
-        if (conditionHeader) {
 
-    const conditionItems =
-        findConditionText(
-            pageData,
-            conditionHeader
+
+    const interventionHeader =
+        findInterventionHeader(
+            pageData
         );
 
-    console.log(
-        "Condition text:",
-        getConditionText(
-            pageData,
-            conditionHeader
-        )
-    );
 
-    console.log(
-        "Condition items:",
-        conditionItems
-    );
-}
+    if (conditionHeader) {
+
+        const conditionItems =
+            findConditionText(
+                pageData,
+                conditionHeader
+            );
 
 
-if (symptomHeader) {
-
-    const symptomItems =
-        findSymptomText(
-            pageData,
-            symptomHeader
+        console.log(
+            "Condition text:",
+            getConditionText(
+                pageData,
+                conditionHeader
+            )
         );
 
-    console.log(
-        "Symptom text:",
-        getSymptomText(
-            pageData,
-            symptomHeader
-        )
-    );
 
-    console.log(
-        "Symptom items:",
-        symptomItems
-    );
-}
+        console.log(
+            "Condition items:",
+            conditionItems
+        );
+    }
+
+
+    if (interventionHeader) {
+
+        const interventionItems =
+            findInterventionText(
+                pageData,
+                interventionHeader
+            );
+
+
+        console.log(
+            "Intervention text:",
+            getInterventionText(
+                pageData,
+                interventionHeader
+            )
+        );
+
+
+        console.log(
+            "Intervention items:",
+            interventionItems
+        );
+    }
+
+
+    if (symptomHeader) {
+
+        const symptomItems =
+            findSymptomText(
+                pageData,
+                symptomHeader
+            );
+
+
+        console.log(
+            "Symptom text:",
+            getSymptomText(
+                pageData,
+                symptomHeader
+            )
+        );
+
+
+        console.log(
+            "Symptom items:",
+            symptomItems
+        );
+    }
 
 
     extractedPages.push({
@@ -475,7 +556,9 @@ if (symptomHeader) {
 
         conditionHeader,
 
-        symptomHeader
+        symptomHeader,
+
+        interventionHeader
 
     });
 
@@ -676,7 +759,7 @@ async function replaceCarePlanDate() {
                 occurrence.width + 10,
 
             height:
-                fontSize ,
+                fontSize,
 
             color:
                 rgb(1, 0, 0),
@@ -897,6 +980,7 @@ async function changeConditionUnderline() {
     );
 }
 
+
 // ---------------------------------------------------------
 // Change Symptom text
 // ---------------------------------------------------------
@@ -914,11 +998,13 @@ async function changeSymptomText() {
         return;
     }
 
+
     const headerPage =
         extractedPages.find(
             page =>
                 page.symptomHeader
         );
+
 
     if (!headerPage) {
 
@@ -929,14 +1015,17 @@ async function changeSymptomText() {
         return;
     }
 
+
     const symptomHeader =
         headerPage.symptomHeader;
+
 
     const symptomItems =
         findSymptomText(
             headerPage.items,
             symptomHeader
         );
+
 
     if (!symptomItems.length) {
 
@@ -947,11 +1036,13 @@ async function changeSymptomText() {
         return;
     }
 
+
     const currentSymptom =
         getSymptomText(
             headerPage.items,
             symptomHeader
         );
+
 
     const newSymptom =
         prompt(
@@ -959,14 +1050,17 @@ async function changeSymptomText() {
             currentSymptom
         );
 
+
     if (
         newSymptom === null
     ) {
         return;
     }
 
+
     const trimmedSymptom =
         newSymptom.trim();
+
 
     if (!trimmedSymptom) {
 
@@ -977,24 +1071,30 @@ async function changeSymptomText() {
         return;
     }
 
+
     const file =
         fileInput.files[0];
 
+
     const bytes =
         await file.arrayBuffer();
+
 
     const pdfDoc =
         await PDFDocument.load(
             bytes
         );
 
+
     const pages =
         pdfDoc.getPages();
+
 
     const page =
         pages[
             headerPage.page - 1
         ];
+
 
     if (!page) {
 
@@ -1005,6 +1105,7 @@ async function changeSymptomText() {
         return;
     }
 
+
     const changed =
         await replaceSymptomText(
             pdfDoc,
@@ -1014,15 +1115,165 @@ async function changeSymptomText() {
             trimmedSymptom
         );
 
+
     if (!changed) {
         return;
     }
+
 
     await downloadPdf(
         pdfDoc,
         "symptom-edited.pdf"
     );
 }
+
+
+// ---------------------------------------------------------
+// Change Intervention text
+// ---------------------------------------------------------
+
+async function changeInterventionText() {
+
+    if (
+        !extractedPages.length
+    ) {
+
+        alert(
+            "Upload a PDF first."
+        );
+
+        return;
+    }
+
+
+    const headerPage =
+        extractedPages.find(
+            page =>
+                page.interventionHeader
+        );
+
+
+    if (!headerPage) {
+
+        alert(
+            "The Planned Intervention header could not be detected."
+        );
+
+        return;
+    }
+
+
+    const interventionHeader =
+        headerPage.interventionHeader;
+
+
+    const interventionItems =
+        findInterventionText(
+            headerPage.items,
+            interventionHeader
+        );
+
+
+    if (!interventionItems.length) {
+
+        alert(
+            "The Planned Intervention text underneath the header could not be detected."
+        );
+
+        return;
+    }
+
+
+    const currentIntervention =
+        getInterventionText(
+            headerPage.items,
+            interventionHeader
+        );
+
+
+    const newIntervention =
+        prompt(
+            "Enter the new Planned Intervention:",
+            currentIntervention
+        );
+
+
+    if (
+        newIntervention === null
+    ) {
+        return;
+    }
+
+
+    const trimmedIntervention =
+        newIntervention.trim();
+
+
+    if (!trimmedIntervention) {
+
+        alert(
+            "Please enter a Planned Intervention."
+        );
+
+        return;
+    }
+
+
+    const file =
+        fileInput.files[0];
+
+
+    const bytes =
+        await file.arrayBuffer();
+
+
+    const pdfDoc =
+        await PDFDocument.load(
+            bytes
+        );
+
+
+    const pages =
+        pdfDoc.getPages();
+
+
+    const page =
+        pages[
+            headerPage.page - 1
+        ];
+
+
+    if (!page) {
+
+        alert(
+            "The PDF page could not be found."
+        );
+
+        return;
+    }
+
+
+    const changed =
+        await replaceInterventionText(
+            pdfDoc,
+            page,
+            headerPage.items,
+            interventionHeader,
+            trimmedIntervention
+        );
+
+
+    if (!changed) {
+        return;
+    }
+
+
+    await downloadPdf(
+        pdfDoc,
+        "intervention-edited.pdf"
+    );
+}
+
 
 // ---------------------------------------------------------
 // Download PDF
