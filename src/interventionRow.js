@@ -7,7 +7,7 @@ import {
 
 
 // ---------------------------------------------------------
-// Find the text underneath a header (shared by every column)
+// Find the text inside the bordered cell underneath a header
 // ---------------------------------------------------------
 
 function findTextBelowHeader(
@@ -19,64 +19,211 @@ function findTextBelowHeader(
         return [];
     }
 
+
     const headerX =
+        header.xStart ??
+        header.x ??
+        0;
+
+
+    const headerRight =
+        header.xEnd ??
+        (
+            headerX +
+            (
+                header.cellWidth ||
+                header.width ||
+                148
+            )
+        );
+
+
+    /*
+     * ------------------------------------------------------
+     * BORDER-BASED MODE
+     * ------------------------------------------------------
+     *
+     * The border is the defining factor.
+     */
+
+    if (
+        header.bodyTopY !== null &&
+        header.bodyTopY !== undefined &&
+        header.bodyBottomY !== null &&
+        header.bodyBottomY !== undefined
+    ) {
+
+        const topBorder =
+            header.bodyTopY;
+
+
+        const bottomBorder =
+            header.bodyBottomY;
+
+
+        const candidates =
+            pageItems.filter(
+                item => {
+
+                    const itemX =
+                        item.x || 0;
+
+
+                    const itemWidth =
+                        item.width || 0;
+
+
+                    const itemRight =
+                        itemX +
+                        itemWidth;
+
+
+                    const itemY =
+                        item.y || 0;
+
+
+                    const itemTop =
+                        itemY +
+                        (
+                            item.height ||
+                            0
+                        );
+
+
+                    const overlapsColumn =
+                        itemRight >
+                        headerX &&
+                        itemX <
+                        headerRight;
+
+
+                    /*
+                     * Text must be below the top border.
+                     */
+
+                    const belowTopBorder =
+                        itemY <
+                        topBorder + 2;
+
+
+                    /*
+                     * Text must remain above the
+                     * bottom border.
+                     */
+
+                    const aboveBottomBorder =
+                        itemTop >
+                        bottomBorder - 2;
+
+
+                    const hasText =
+                        item.text &&
+                        item.text.trim();
+
+
+                    return (
+                        overlapsColumn &&
+                        belowTopBorder &&
+                        aboveBottomBorder &&
+                        hasText
+                    );
+                }
+            );
+
+
+        /*
+         * Sort from top to bottom.
+         */
+
+        candidates.sort(
+            (a, b) =>
+                b.y - a.y
+        );
+
+
+        return candidates;
+    }
+
+
+    // -----------------------------------------------------
+    // FALLBACK
+    //
+    // Used only if the PDF does not expose usable
+    // borders for this cell.
+    // -----------------------------------------------------
+
+    const headerXFallback =
         header.x || 0;
 
-    const headerY =
+
+    const headerYFallback =
         header.y || 0;
+
 
     const columnWidth =
         header.cellWidth ||
         header.width ||
+        (
+            header.xEnd -
+            header.xStart
+        ) ||
         148;
 
+
     const headerBottom =
-        headerY - 5;
+        headerYFallback - 5;
 
 
     const candidates =
-        pageItems.filter(item => {
+        pageItems.filter(
+            item => {
 
-            const itemX =
-                item.x || 0;
-
-            const itemY =
-                item.y || 0;
-
-            const itemRight =
-                itemX + (item.width || 0);
-
-            const columnRight =
-                headerX + columnWidth;
+                const itemX =
+                    item.x || 0;
 
 
-            const isBelowHeader =
-                itemY < headerBottom;
-
-            const overlapsColumn =
-                itemRight > headerX &&
-                itemX < columnRight;
-
-            const hasText =
-                item.text &&
-                item.text.trim();
+                const itemY =
+                    item.y || 0;
 
 
-            return (
-                isBelowHeader &&
-                overlapsColumn &&
-                hasText
-            );
-        });
+                const itemRight =
+                    itemX +
+                    (
+                        item.width ||
+                        0
+                    );
 
 
-    /*
-     * Sort from the text closest to the header
-     * downwards.
-     *
-     * PDF coordinates increase upward, so the
-     * larger Y value is physically higher.
-     */
+                const columnRight =
+                    headerXFallback +
+                    columnWidth;
+
+
+                const isBelowHeader =
+                    itemY <
+                    headerBottom;
+
+
+                const overlapsColumn =
+                    itemRight >
+                    headerXFallback &&
+                    itemX <
+                    columnRight;
+
+
+                const hasText =
+                    item.text &&
+                    item.text.trim();
+
+
+                return (
+                    isBelowHeader &&
+                    overlapsColumn &&
+                    hasText
+                );
+            }
+        );
+
 
     candidates.sort(
         (a, b) =>
@@ -84,48 +231,49 @@ function findTextBelowHeader(
     );
 
 
-    if (!candidates.length) {
+    /*
+     * Fallback only:
+     * retain the original vertical-gap behavior.
+     */
+
+    if (
+        !candidates.length
+    ) {
+
         return [];
     }
 
 
-    /*
-     * We only want the first text block underneath
-     * the header.
-     *
-     * Once a large vertical gap is encountered,
-     * assume the column's block has ended.
-     */
-
     const result = [];
+
 
     let previousY =
         candidates[0].y;
 
 
-    for (const item of candidates) {
+    for (
+        const item
+        of candidates
+    ) {
 
         const verticalGap =
-            previousY - item.y;
+            previousY -
+            item.y;
 
-
-        /*
-         * Normal wrapped lines should be relatively
-         * close together.
-         *
-         * A large gap means we probably reached
-         * another row.
-         */
 
         if (
             result.length > 0 &&
             verticalGap > 25
         ) {
+
             break;
         }
 
 
-        result.push(item);
+        result.push(
+            item
+        );
+
 
         previousY =
             item.y;
@@ -137,7 +285,7 @@ function findTextBelowHeader(
 
 
 // ---------------------------------------------------------
-// Get the complete text underneath a header (shared)
+// Get complete text underneath a header
 // ---------------------------------------------------------
 
 function getTextBelowHeader(
@@ -153,22 +301,26 @@ function getTextBelowHeader(
 
 
     return items
-        .map(item =>
-            item.text.trim()
+        .map(
+            item =>
+                item.text.trim()
         )
-        .join(" ");
+        .join("\n");
 }
 
 
 // ---------------------------------------------------------
-// Get the bounding rectangle of a set of text items (shared)
+// Get bounding rectangle
 // ---------------------------------------------------------
 
 function getTextBounds(
     items
 ) {
 
-    if (!items.length) {
+    if (
+        !items.length
+    ) {
+
         return null;
     }
 
@@ -176,7 +328,8 @@ function getTextBounds(
     const left =
         Math.min(
             ...items.map(
-                item => item.x
+                item =>
+                    item.x
             )
         );
 
@@ -204,27 +357,31 @@ function getTextBounds(
     const bottom =
         Math.min(
             ...items.map(
-                item => item.y
+                item =>
+                    item.y
             )
         );
 
 
     return {
-        x: left,
-        y: bottom,
-        width: right - left,
-        height: top - bottom
+
+        x:
+            left,
+
+        y:
+            bottom,
+
+        width:
+            right - left,
+
+        height:
+            top - bottom
     };
 }
 
 
 // ---------------------------------------------------------
-// Replace the text underneath a header (shared by every column)
-//
-// This is the single implementation for the "cover the old
-// text, then draw the new text" behavior. Every column's
-// replace function below calls this — none of them draw
-// their own rectangle/text.
+// Replace text inside bordered cell
 // ---------------------------------------------------------
 
 async function replaceTextBelowHeader(
@@ -237,6 +394,7 @@ async function replaceTextBelowHeader(
 ) {
 
     if (!newText) {
+
         return false;
     }
 
@@ -248,7 +406,9 @@ async function replaceTextBelowHeader(
         );
 
 
-    if (!items.length) {
+    if (
+        !items.length
+    ) {
 
         alert(
             missingTextMessage
@@ -265,6 +425,7 @@ async function replaceTextBelowHeader(
 
 
     if (!bounds) {
+
         return false;
     }
 
@@ -275,33 +436,84 @@ async function replaceTextBelowHeader(
         );
 
 
-    /*
-     * Determine the font size from the
-     * existing text.
-     */
-
     const fontSize =
         items[0].height ||
         9;
 
 
     /*
-     * Cover the existing text.
+     * ------------------------------------------------------
+     * Determine the actual cell bounds.
+     *
+     * If borders exist, use the borders.
+     * Otherwise use the text bounds.
+     * ------------------------------------------------------
+     */
+
+    let rectangleX =
+        bounds.x;
+
+
+    let rectangleY =
+        bounds.y - 7;
+
+
+    let rectangleWidth =
+        bounds.width;
+
+
+    let rectangleHeight =
+        bounds.height + 7;
+
+
+    if (
+        header.xStart !== undefined &&
+        header.xEnd !== undefined
+    ) {
+
+        rectangleX =
+            header.xStart;
+
+
+        rectangleWidth =
+            header.xEnd -
+            header.xStart;
+    }
+
+
+    if (
+        header.bodyBottomY !== null &&
+        header.bodyBottomY !== undefined
+    ) {
+
+        rectangleY =
+            header.bodyBottomY;
+
+        rectangleHeight =
+            (
+                header.bodyTopY -
+                header.bodyBottomY
+            );
+    }
+
+
+    /*
+     * Cover existing cell text.
      */
 
     page.drawRectangle({
 
         x:
-            bounds.x,
+            rectangleX,
 
         y:
-            bounds.y - 7,
+            rectangleY,
 
         width:
-            bounds.width,
+            rectangleWidth,
 
         height:
-            bounds.height + 7,
+            rectangleHeight,
 
         color:
             rgb(1, 0, 0)
@@ -309,24 +521,20 @@ async function replaceTextBelowHeader(
 
 
     /*
-     * Draw the replacement text.
-     *
-     * Start at the same position as the original
-     * text.
+     * Start replacement at the first
+     * existing text position.
      */
 
     const x =
         items[0].x;
 
 
-    const y =
+    let y =
         items[0].y;
 
 
     /*
-     * The new text can be longer than the old text.
-     *
-     * Wrap it to the column width.
+     * Use the actual cell width.
      */
 
     const columnWidth =
@@ -339,18 +547,48 @@ async function replaceTextBelowHeader(
         148;
 
 
-    const lines =
-        wrapText(
-            newText,
-            font,
-            fontSize,
-            columnWidth
-        );
-
-
     /*
-     * Draw each line.
+     * Newline characters are respected.
      */
+
+    const paragraphs =
+        newText
+            .split(/\r?\n/);
+
+
+    const lines = [];
+
+
+    for (
+        const paragraph
+        of paragraphs
+    ) {
+
+        const wrapped =
+            wrapText(
+                paragraph,
+                font,
+                fontSize,
+                columnWidth
+            );
+
+
+        if (
+            wrapped.length
+        ) {
+
+            lines.push(
+                ...wrapped
+            );
+
+        } else {
+
+            lines.push(
+                ""
+            );
+        }
+    }
+
 
     const lineHeight =
         fontSize + 2;
@@ -362,10 +600,46 @@ async function replaceTextBelowHeader(
         i++
     ) {
 
+        const line =
+            lines[i];
+
+
+        if (!line) {
+            continue;
+        }
+
+
+        /*
+         * Do not draw below the actual
+         * bordered cell.
+         */
+
+        if (
+            header.bodyBottomY !== null &&
+            header.bodyBottomY !== undefined
+        ) {
+
+            const lineY =
+                y -
+                i * lineHeight;
+
+
+            if (
+                lineY <
+                header.bodyBottomY
+            ) {
+
+                break;
+            }
+        }
+
+
         page.drawText(
-            lines[i],
+            line,
             {
+
                 x,
+
                 y:
                     y -
                     i * lineHeight,
@@ -387,7 +661,7 @@ async function replaceTextBelowHeader(
 
 
 // ---------------------------------------------------------
-// Wrap text according to the column width
+// Wrap text
 // ---------------------------------------------------------
 
 function wrapText(
@@ -397,6 +671,15 @@ function wrapText(
     maxWidth
 ) {
 
+    if (
+        !text ||
+        !text.trim()
+    ) {
+
+        return [];
+    }
+
+
     const words =
         text
             .trim()
@@ -405,10 +688,15 @@ function wrapText(
 
     const lines = [];
 
-    let currentLine = "";
+
+    let currentLine =
+        "";
 
 
-    for (const word of words) {
+    for (
+        const word
+        of words
+    ) {
 
         const testLine =
             currentLine
@@ -424,7 +712,8 @@ function wrapText(
 
 
         if (
-            width <= maxWidth
+            width <=
+            maxWidth
         ) {
 
             currentLine =
@@ -432,11 +721,15 @@ function wrapText(
 
         } else {
 
-            if (currentLine) {
+            if (
+                currentLine
+            ) {
+
                 lines.push(
                     currentLine
                 );
             }
+
 
             currentLine =
                 word;
@@ -444,7 +737,10 @@ function wrapText(
     }
 
 
-    if (currentLine) {
+    if (
+        currentLine
+    ) {
+
         lines.push(
             currentLine
         );
@@ -455,9 +751,9 @@ function wrapText(
 }
 
 
-// ---------------------------------------------------------
-// Condition header
-// ---------------------------------------------------------
+// =========================================================
+// CONDITION
+// =========================================================
 
 export function findConditionText(
     pageItems,
@@ -502,9 +798,9 @@ export function replaceConditionText(
 }
 
 
-// ---------------------------------------------------------
-// Symptom header
-// ---------------------------------------------------------
+// =========================================================
+// SYMPTOM
+// =========================================================
 
 export function findSymptomText(
     pageItems,
@@ -549,9 +845,9 @@ export function replaceSymptomText(
 }
 
 
-// ---------------------------------------------------------
-// Planned Intervention header
-// ---------------------------------------------------------
+// =========================================================
+// PLANNED INTERVENTION
+// =========================================================
 
 export function findInterventionText(
     pageItems,
@@ -596,9 +892,9 @@ export function replaceInterventionText(
 }
 
 
-// ---------------------------------------------------------
-// Person Responsible header
-// ---------------------------------------------------------
+// =========================================================
+// PERSON RESPONSIBLE
+// =========================================================
 
 export function findResponsibleText(
     pageItems,
@@ -643,9 +939,9 @@ export function replaceResponsibleText(
 }
 
 
-// ---------------------------------------------------------
-// Desired Outcome header
-// ---------------------------------------------------------
+// =========================================================
+// DESIRED OUTCOME
+// =========================================================
 
 export function findOutcomeText(
     pageItems,
@@ -690,9 +986,9 @@ export function replaceOutcomeText(
 }
 
 
-// ---------------------------------------------------------
-// Time Frame header
-// ---------------------------------------------------------
+// =========================================================
+// TIME FRAME
+// =========================================================
 
 export function findTimeframeText(
     pageItems,
@@ -737,9 +1033,9 @@ export function replaceTimeframeText(
 }
 
 
-// ---------------------------------------------------------
-// Prognosis header
-// ---------------------------------------------------------
+// =========================================================
+// PROGNOSIS
+// =========================================================
 
 export function findPrognosisText(
     pageItems,

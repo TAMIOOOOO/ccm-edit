@@ -1,3 +1,5 @@
+// plannedIntervention.js
+
 const HEADER_Y_TOLERANCE = 20;
 const ROW_ALIGNMENT_TOLERANCE = 6;
 const WRAP_GAP_MULTIPLIER = 1.6;
@@ -38,11 +40,21 @@ let detectedTableLayout = null;
 let lastTablePage = null;
 
 
+// ---------------------------------------------------------
+// Reset
+// ---------------------------------------------------------
+
 export function resetPlannedIntervention() {
+
     detectedTableLayout = null;
+
     lastTablePage = null;
 }
 
+
+// ---------------------------------------------------------
+// Extract Planned Intervention table
+// ---------------------------------------------------------
 
 export function extractPlannedIntervention(
     textItems,
@@ -53,18 +65,23 @@ export function extractPlannedIntervention(
         !Array.isArray(textItems) ||
         textItems.length === 0
     ) {
+
         return [];
     }
 
 
     const header =
-        locateHeader(textItems);
+        locateHeader(
+            textItems
+        );
 
 
     if (header) {
 
         detectedTableLayout =
-            createTableLayout(header);
+            createTableLayout(
+                header
+            );
 
         lastTablePage =
             pageNumber;
@@ -77,9 +94,9 @@ export function extractPlannedIntervention(
 
 
     const startY =
-        header
-            ? header.bottomY
-            : Infinity;
+    header
+        ? header.bottomY
+        : detectedTableLayout.bottomY;
 
 
     const bodyItems =
@@ -91,7 +108,10 @@ export function extractPlannedIntervention(
         );
 
 
-    if (bodyItems.length === 0) {
+    if (
+        bodyItems.length === 0
+    ) {
+
         return [];
     }
 
@@ -180,9 +200,19 @@ export function extractPlannedIntervention(
             timeframe: "",
             prognosis: "",
 
-            page: pageNumber,
+            conditionCell: null,
+            symptomCell: null,
+            interventionCell: null,
+            responsibleCell: null,
+            outcomeCell: null,
+            timeframeCell: null,
+            prognosisCell: null,
 
-            y: anchorY
+            page:
+                pageNumber,
+
+            y:
+                anchorY
         };
 
 
@@ -193,17 +223,61 @@ export function extractPlannedIntervention(
 
             const cell =
                 findCellNearY(
-                    cellsByColumn[column.key],
+                    cellsByColumn[
+                        column.key
+                    ],
                     anchorY,
                     ROW_ALIGNMENT_TOLERANCE
                 );
 
 
-            if (cell) {
-
-                row[column.key] =
-                    cell.text;
+            if (!cell) {
+                continue;
             }
+
+
+            /*
+             * Store the cell text.
+             */
+
+            row[column.key] =
+                cell.text;
+
+
+            /*
+             * IMPORTANT:
+             *
+             * The cell width ALWAYS comes
+             * from the corresponding header.
+             *
+             * It is NOT calculated from
+             * the text.
+             */
+
+            row[column.key + "Cell"] = {
+
+                x:
+                    column.xStart,
+
+                y:
+                    cell.bottomY,
+
+                width:
+                    column.width,
+
+                height:
+                    cell.topY -
+                    cell.bottomY,
+
+                topY:
+                    cell.topY,
+
+                bottomY:
+                    cell.bottomY,
+
+                text:
+                    cell.text
+            };
         }
 
 
@@ -216,52 +290,56 @@ export function extractPlannedIntervention(
 
 
         if (hasContent) {
-            rows.push(row);
+
+            rows.push(
+                row
+            );
         }
     }
+
+
+    /*
+     * Debug output.
+     *
+     * This allows you to see the
+     * exact width and height of
+     * every detected cell.
+     */
+
+    console.log(
+        "PLANNED INTERVENTION ROWS:",
+        rows
+    );
 
 
     return rows;
 }
 
-
 function locateHeader(textItems) {
 
     const matches = [];
 
-
-    for (
-        const item
-        of textItems
-    ) {
+    for (const item of textItems) {
 
         const text =
-            normalizeText(
-                item.text
-            );
-
+            normalizeText(item.text);
 
         if (!text) {
             continue;
         }
 
-
         const key =
             HEADER_LABEL_MAP[text];
-
 
         if (!key) {
             continue;
         }
 
-
         const width =
             item.width || 0;
 
-
         const height =
             item.height || 0;
-
 
         matches.push({
 
@@ -291,11 +369,9 @@ function locateHeader(textItems) {
         });
     }
 
-
-    if (matches.length === 0) {
+    if (!matches.length) {
         return null;
     }
-
 
     const conditionMatches =
         matches.filter(
@@ -303,18 +379,11 @@ function locateHeader(textItems) {
                 item.key === "condition"
         );
 
-
-    if (
-        conditionMatches.length === 0
-    ) {
+    if (!conditionMatches.length) {
         return null;
     }
 
-
-    for (
-        const condition
-        of conditionMatches
-    ) {
+    for (const condition of conditionMatches) {
 
         const sameBand =
             matches.filter(
@@ -322,19 +391,30 @@ function locateHeader(textItems) {
                     Math.abs(
                         item.y -
                         condition.y
-                    ) <=
-                    HEADER_Y_TOLERANCE
+                    ) <= HEADER_Y_TOLERANCE
             );
 
+        /*
+         * ------------------------------------------------------
+         * KEEP ALL HEADER LINES
+         * ------------------------------------------------------
+         *
+         * Example:
+         *
+         * Planned
+         * Intervention
+         *
+         * Both belong to:
+         *
+         * key = "intervention"
+         *
+         * Do NOT overwrite the first one.
+         */
 
         const columnsByKey =
             new Map();
 
-
-        for (
-            const item
-            of sameBand
-        ) {
+        for (const item of sameBand) {
 
             if (
                 !columnsByKey.has(
@@ -344,17 +424,19 @@ function locateHeader(textItems) {
 
                 columnsByKey.set(
                     item.key,
-                    item
+                    []
                 );
             }
-        }
 
+            columnsByKey
+                .get(item.key)
+                .push(item);
+        }
 
         const foundKeys =
             [
                 ...columnsByKey.keys()
             ];
-
 
         if (
             foundKeys.length <
@@ -363,33 +445,61 @@ function locateHeader(textItems) {
             continue;
         }
 
+        /*
+         * ------------------------------------------------------
+         * Build the primary header item for each column.
+         * ------------------------------------------------------
+         *
+         * The first/top line determines the X position.
+         * ALL lines are preserved in headerGroups.
+         */
 
         const headerItems = [];
 
+        const headerGroups =
+            new Map();
 
         for (
             const key
             of COLUMN_ORDER
         ) {
 
-            const item =
-                columnsByKey.get(key);
+            const group =
+                columnsByKey.get(
+                    key
+                );
 
-
-            if (!item) {
+            if (!group) {
                 continue;
             }
 
+            /*
+             * PDF coordinates:
+             * larger Y = higher on page
+             *
+             * Therefore descending Y puts
+             * the top line first.
+             */
 
-            headerItems.push(item);
+            group.sort(
+                (a, b) =>
+                    b.y - a.y
+            );
+
+            headerItems.push(
+                group[0]
+            );
+
+            headerGroups.set(
+                key,
+                group
+            );
         }
-
 
         headerItems.sort(
             (a, b) =>
                 a.x - b.x
         );
-
 
         if (
             headerItems.length <
@@ -398,42 +508,55 @@ function locateHeader(textItems) {
             continue;
         }
 
+        /*
+         * ------------------------------------------------------
+         * Calculate the COMPLETE header band.
+         * ------------------------------------------------------
+         */
+
+        const allLines =
+            [
+                ...headerGroups.values()
+            ].flat();
 
         const topY =
             Math.max(
-                ...headerItems.map(
+                ...allLines.map(
                     item =>
                         item.top
                 )
             );
 
-
         const bottomY =
             Math.min(
-                ...headerItems.map(
+                ...allLines.map(
                     item =>
                         item.bottom
                 )
             );
 
-
         const lineHeight =
             Math.max(
-                ...headerItems.map(
+                ...allLines.map(
                     item =>
                         item.height || 0
                 ),
                 1
             );
 
+        /*
+         * ------------------------------------------------------
+         * Build columns.
+         * ------------------------------------------------------
+         */
 
         const columns =
             buildHeaderColumns(
                 headerItems,
                 topY,
-                bottomY
+                bottomY,
+                headerGroups
             );
-
 
         if (
             columns.length <
@@ -441,7 +564,6 @@ function locateHeader(textItems) {
         ) {
             continue;
         }
-
 
         const xStart =
             Math.min(
@@ -451,7 +573,6 @@ function locateHeader(textItems) {
                 )
             );
 
-
         const xEnd =
             Math.max(
                 ...columns.map(
@@ -459,7 +580,6 @@ function locateHeader(textItems) {
                         column.xEnd
                 )
             );
-
 
         return {
 
@@ -470,7 +590,8 @@ function locateHeader(textItems) {
             xEnd,
 
             width:
-                xEnd - xStart,
+                xEnd -
+                xStart,
 
             topY,
 
@@ -478,24 +599,35 @@ function locateHeader(textItems) {
 
             lineHeight,
 
+            /*
+             * Primary header items.
+             */
             items:
-                headerItems
+                headerItems,
+
+            /*
+             * Every individual header line.
+             */
+            headerGroups
         };
     }
-
 
     return null;
 }
 
 
+// ---------------------------------------------------------
+// Build header columns
+// ---------------------------------------------------------
+
 function buildHeaderColumns(
     headerItems,
     topY,
-    bottomY
+    bottomY,
+    headerGroups
 ) {
 
     const columns = [];
-
 
     for (
         let i = 0;
@@ -506,17 +638,13 @@ function buildHeaderColumns(
         const current =
             headerItems[i];
 
-
         const next =
             headerItems[i + 1];
-
 
         const xStart =
             current.x;
 
-
         let xEnd;
-
 
         if (next) {
 
@@ -529,18 +657,65 @@ function buildHeaderColumns(
                 current.right;
         }
 
-
         if (
-            xEnd <= xStart
+            xEnd <=
+            xStart
         ) {
             continue;
         }
 
+        /*
+         * All lines belonging to this
+         * particular logical column.
+         */
+
+        const lines =
+            headerGroups.get(
+                current.key
+            ) || [
+                current
+            ];
+
+        /*
+         * Highest point of this column.
+         */
+
+        const columnHeaderTop =
+            Math.max(
+                ...lines.map(
+                    line =>
+                        line.top
+                )
+            );
+
+        /*
+         * Lowest point of this column.
+         *
+         * For:
+         *
+         * Planned
+         * Intervention
+         *
+         * this becomes the Y position
+         * of "Intervention".
+         */
+
+        const columnHeaderBottom =
+            Math.min(
+                ...lines.map(
+                    line =>
+                        line.bottom
+                )
+            );
 
         columns.push({
 
             key:
                 current.key,
+
+            /*
+             * Primary/top header text.
+             */
 
             text:
                 current.text,
@@ -550,11 +725,20 @@ function buildHeaderColumns(
             xEnd,
 
             width:
-                xEnd - xStart,
+                xEnd -
+                xStart,
+
+            /*
+             * Table-wide header bounds.
+             */
 
             topY,
 
             bottomY,
+
+            /*
+             * Primary header position.
+             */
 
             headerX:
                 current.x,
@@ -566,16 +750,38 @@ function buildHeaderColumns(
                 current.width,
 
             headerHeight:
-                current.height
+                current.height,
+
+            /*
+             * ALL lines belonging to
+             * this logical header.
+             */
+
+            headerLines:
+                lines,
+
+            /*
+             * This column's actual
+             * header bounds.
+             */
+
+            columnHeaderTop,
+
+            columnHeaderBottom
         });
     }
-
 
     return columns;
 }
 
 
-function createTableLayout(header) {
+// ---------------------------------------------------------
+// Create table layout
+// ---------------------------------------------------------
+
+function createTableLayout(
+    header
+) {
 
     return {
 
@@ -602,6 +808,10 @@ function createTableLayout(header) {
     };
 }
 
+
+// ---------------------------------------------------------
+// Collect table items
+// ---------------------------------------------------------
 
 function collectTableItems(
     textItems,
@@ -637,6 +847,10 @@ function collectTableItems(
             (item.width || 0);
 
 
+        // -------------------------------------------------
+        // Stay inside the overall table width
+        // -------------------------------------------------
+
         if (
             itemRight <
             layout.xStart - 5
@@ -653,20 +867,152 @@ function collectTableItems(
         }
 
 
+        // -------------------------------------------------
+        // EXCLUDE TABLE HEADER TEXT
+        // -------------------------------------------------
+        //
+        // Check whether this item is one of the actual
+        // detected header items.
+        //
+        // This prevents:
+        //
+        // Intervention
+        // Responsible
+        // Condition
+        // Symptom
+        // etc.
+        //
+        // from becoming a table row.
+        // -------------------------------------------------
+
+        const isHeaderItem =
+    layout.columns.some(
+        column => {
+
+            const lines =
+                column.headerLines ||
+                [
+                    {
+                        x:
+                            column.headerX,
+
+                        y:
+                            column.headerY,
+
+                        text:
+                            column.text
+                    }
+                ];
+
+            return lines.some(
+                line => {
+
+                    const sameX =
+                        Math.abs(
+                            item.x -
+                            line.x
+                        ) <= 2;
+
+                    const sameY =
+                        Math.abs(
+                            item.y -
+                            line.y
+                        ) <= HEADER_Y_TOLERANCE;
+
+                    const sameText =
+                        normalizeText(
+                            item.text
+                        ) ===
+                        normalizeText(
+                            line.text
+                        );
+
+                    return (
+                        sameX &&
+                        sameY &&
+                        sameText
+                    );
+                }
+            );
+        }
+    );
+
+if (isHeaderItem) {
+    continue;
+}
+
+
+        // -------------------------------------------------
+        // EXCLUDE anything in the header band
+        // -------------------------------------------------
+        //
+        // This is an additional safety check.
+        //
+        // It is especially useful when a PDF has a repeated
+        // table header or when the same table header appears
+        // again on another page.
+        // -------------------------------------------------
+
+        const headerBandTolerance =
+            Math.max(
+                HEADER_Y_TOLERANCE,
+                layout.lineHeight * 2
+            );
+
+
+        const isInsideHeaderBand =
+            item.y <=
+                layout.topY + 2 &&
+            item.y >=
+                layout.bottomY -
+                headerBandTolerance;
+
+
+        if (isInsideHeaderBand) {
+
+            const overlapsTable =
+                itemRight >
+                    layout.xStart - 5 &&
+                itemLeft <
+                    layout.xEnd + 5;
+
+
+            if (overlapsTable) {
+                continue;
+            }
+        }
+
+
+        // -------------------------------------------------
+        // When the header was found on this page,
+        // only collect text BELOW the header.
+        // -------------------------------------------------
+
         if (hasHeader) {
 
             if (
                 item.y >=
                 startY - 0.5
             ) {
+
                 continue;
             }
         }
 
 
-        items.push(item);
+        // -------------------------------------------------
+        // Add actual body text
+        // -------------------------------------------------
+
+        items.push(
+            item
+        );
     }
 
+
+    // -----------------------------------------------------
+    // Sort from top to bottom
+    // -----------------------------------------------------
 
     items.sort(
         (a, b) =>
@@ -677,6 +1023,10 @@ function collectTableItems(
     return items;
 }
 
+
+// ---------------------------------------------------------
+// Find column for X
+// ---------------------------------------------------------
 
 function findColumnForX(
     x,
@@ -689,8 +1039,10 @@ function findColumnForX(
     ) {
 
         if (
-            x >= column.xStart &&
-            x < column.xEnd
+            x >=
+                column.xStart &&
+            x <
+                column.xEnd
         ) {
 
             return column;
@@ -714,6 +1066,7 @@ function findColumnForX(
             x <
             first.xStart
         ) {
+
             return null;
         }
 
@@ -732,6 +1085,10 @@ function findColumnForX(
 }
 
 
+// ---------------------------------------------------------
+// Group items into cells
+// ---------------------------------------------------------
+
 function groupItemsIntoCells(
     items,
     lineHeight
@@ -741,6 +1098,7 @@ function groupItemsIntoCells(
         !items ||
         items.length === 0
     ) {
+
         return [];
     }
 
@@ -764,6 +1122,7 @@ function groupItemsIntoCells(
 
 
     let current = null;
+
     let previousY = null;
 
 
@@ -814,6 +1173,7 @@ function groupItemsIntoCells(
 
 
             current = null;
+
             previousY = null;
 
 
@@ -877,7 +1237,13 @@ function groupItemsIntoCells(
 }
 
 
-function finalizeCell(cell) {
+// ---------------------------------------------------------
+// Finalize cell
+// ---------------------------------------------------------
+
+function finalizeCell(
+    cell
+) {
 
     return {
 
@@ -894,10 +1260,27 @@ function finalizeCell(cell) {
             cell.topY,
 
         bottomY:
+            cell.bottomY,
+
+        /*
+         * Height belongs to this particular
+         * row/cell and therefore can change.
+         *
+         * Width is NOT calculated here.
+         *
+         * Width comes from the header column.
+         */
+
+        height:
+            cell.topY -
             cell.bottomY
     };
 }
 
+
+// ---------------------------------------------------------
+// Build row anchors
+// ---------------------------------------------------------
 
 function buildRowAnchors(
     cellsByColumn,
@@ -948,7 +1331,8 @@ function buildRowAnchors(
             anchors.find(
                 anchor =>
                     Math.abs(
-                        anchor - y
+                        anchor -
+                        y
                     ) <=
                     ROW_ALIGNMENT_TOLERANCE
             );
@@ -959,7 +1343,9 @@ function buildRowAnchors(
             undefined
         ) {
 
-            anchors.push(y);
+            anchors.push(
+                y
+            );
         }
     }
 
@@ -973,6 +1359,10 @@ function buildRowAnchors(
     return anchors;
 }
 
+
+// ---------------------------------------------------------
+// Find cell near row Y
+// ---------------------------------------------------------
 
 function findCellNearY(
     cells,
@@ -993,6 +1383,10 @@ function findCellNearY(
 }
 
 
+// ---------------------------------------------------------
+// Estimate line height
+// ---------------------------------------------------------
+
 function estimateLineHeight(
     items
 ) {
@@ -1001,6 +1395,7 @@ function estimateLineHeight(
         !items ||
         items.length < 2
     ) {
+
         return 10;
     }
 
@@ -1020,6 +1415,7 @@ function estimateLineHeight(
     if (
         heights.length === 0
     ) {
+
         return 10;
     }
 
@@ -1038,7 +1434,13 @@ function estimateLineHeight(
 }
 
 
-function normalizeText(text) {
+// ---------------------------------------------------------
+// Normalize text
+// ---------------------------------------------------------
+
+function normalizeText(
+    text
+) {
 
     return String(
         text || ""
@@ -1053,7 +1455,7 @@ function normalizeText(text) {
 
 
 // ---------------------------------------------------------
-// Find a single column's header (shared by Condition/Symptom)
+// Find a single column header
 // ---------------------------------------------------------
 
 function findColumnHeader(
@@ -1066,11 +1468,9 @@ function findColumnHeader(
             textItems
         );
 
-
     if (!header) {
         return null;
     }
-
 
     const column =
         header.columns.find(
@@ -1079,22 +1479,91 @@ function findColumnHeader(
                 columnKey
         );
 
-
     if (!column) {
         return null;
     }
 
+    /*
+     * ------------------------------------------------------
+     * Find the LOWEST header line.
+     * ------------------------------------------------------
+     *
+     * Example:
+     *
+     * Planned       <- higher Y
+     * Intervention  <- lower Y
+     *
+     * We want "Intervention".
+     */
+
+    const lines =
+        column.headerLines || [];
+
+    let bottomLine = null;
+
+    if (lines.length) {
+
+        bottomLine =
+            lines.reduce(
+                (lowest, line) =>
+                    line.bottom <
+                    lowest.bottom
+                        ? line
+                        : lowest,
+                lines[0]
+            );
+    }
+
+    /*
+     * Fallback for single-line headers.
+     */
+
+    if (!bottomLine) {
+
+        bottomLine = {
+
+            x:
+                column.headerX,
+
+            y:
+                column.headerY,
+
+            width:
+                column.headerWidth,
+
+            height:
+                column.headerHeight,
+
+            top:
+                column.headerY +
+                column.headerHeight,
+
+            bottom:
+                column.headerY
+        };
+    }
 
     return {
 
         text:
             column.text,
 
+        /*
+         * X remains anchored to the
+         * primary header.
+         */
+
         x:
             column.headerX,
 
+        /*
+         * IMPORTANT:
+         *
+         * Y is now the LOWEST header line.
+         */
+
         y:
-            column.headerY,
+            bottomLine.y,
 
         width:
             column.headerWidth,
@@ -1102,22 +1571,57 @@ function findColumnHeader(
         height:
             column.headerHeight,
 
+        /*
+         * Actual column boundaries.
+         */
+
         xStart:
             column.xStart,
 
         xEnd:
             column.xEnd,
 
+        cellWidth:
+            column.width,
+
+        /*
+         * Table-wide bounds.
+         */
+
         topY:
             column.topY,
 
+        /*
+         * IMPORTANT:
+         *
+         * Use THIS column's own
+         * bottom, not the table-wide
+         * bottom.
+         */
+
         bottomY:
-            column.bottomY,
+            column.columnHeaderBottom,
+
+        /*
+         * Preserve all header lines.
+         */
+
+        headerLines:
+            column.headerLines,
+
+        columnHeaderTop:
+            column.columnHeaderTop,
+
+        columnHeaderBottom:
+            column.columnHeaderBottom,
 
         header
     };
 }
 
+// ---------------------------------------------------------
+// Condition header
+// ---------------------------------------------------------
 
 export function findConditionHeader(
     textItems
@@ -1130,6 +1634,10 @@ export function findConditionHeader(
 }
 
 
+// ---------------------------------------------------------
+// Symptom header
+// ---------------------------------------------------------
+
 export function findSymptomHeader(
     textItems
 ) {
@@ -1140,6 +1648,10 @@ export function findSymptomHeader(
     );
 }
 
+
+// ---------------------------------------------------------
+// Planned Intervention header
+// ---------------------------------------------------------
 
 export function findInterventionHeader(
     textItems
@@ -1152,6 +1664,10 @@ export function findInterventionHeader(
 }
 
 
+// ---------------------------------------------------------
+// Person Responsible header
+// ---------------------------------------------------------
+
 export function findResponsibleHeader(
     textItems
 ) {
@@ -1162,6 +1678,10 @@ export function findResponsibleHeader(
     );
 }
 
+
+// ---------------------------------------------------------
+// Desired Outcome header
+// ---------------------------------------------------------
 
 export function findOutcomeHeader(
     textItems
@@ -1174,6 +1694,10 @@ export function findOutcomeHeader(
 }
 
 
+// ---------------------------------------------------------
+// Time Frame header
+// ---------------------------------------------------------
+
 export function findTimeframeHeader(
     textItems
 ) {
@@ -1184,6 +1708,10 @@ export function findTimeframeHeader(
     );
 }
 
+
+// ---------------------------------------------------------
+// Prognosis header
+// ---------------------------------------------------------
 
 export function findPrognosisHeader(
     textItems

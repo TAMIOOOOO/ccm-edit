@@ -29,6 +29,7 @@ import {
     replaceInterventionText
 } from "./interventionRow.js";
 
+
 pdfjsLib.GlobalWorkerOptions.workerSrc =
     workerSrc;
 
@@ -37,8 +38,11 @@ const extractedPages = [];
 
 
 const documentData = {
+
     carePlan: {
+
         date: "",
+
         occurrences: []
     }
 };
@@ -163,9 +167,9 @@ const interventionBtn =
     );
 
 
-// ---------------------------------------------------------
-// Change Care Plan date
-// ---------------------------------------------------------
+// =========================================================
+// CHANGE CARE PLAN DATE
+// =========================================================
 
 careplanBtn.addEventListener(
     "click",
@@ -200,7 +204,9 @@ careplanBtn.addEventListener(
         }
 
 
-        documentData.carePlan.date =
+        documentData
+            .carePlan
+            .date =
             newDate;
 
 
@@ -209,9 +215,9 @@ careplanBtn.addEventListener(
 );
 
 
-// ---------------------------------------------------------
-// Change Condition
-// ---------------------------------------------------------
+// =========================================================
+// CHANGE CONDITION
+// =========================================================
 
 conditionUnderlineBtn.addEventListener(
     "click",
@@ -234,9 +240,9 @@ conditionUnderlineBtn.addEventListener(
 );
 
 
-// ---------------------------------------------------------
-// Upload PDF
-// ---------------------------------------------------------
+// =========================================================
+// UPLOAD PDF
+// =========================================================
 
 uploadBtn.addEventListener(
     "click",
@@ -254,22 +260,27 @@ uploadBtn.addEventListener(
         }
 
 
-        extractedPages.length = 0;
+        extractedPages.length =
+            0;
 
 
         resetPlannedIntervention();
 
 
-        pdfContainer.innerHTML = "";
+        pdfContainer.innerHTML =
+            "";
 
 
         documentData.carePlan = {
+
             date: "",
+
             occurrences: []
         };
 
 
-        careplanInput.value = "";
+        careplanInput.value =
+            "";
 
 
         const file =
@@ -283,14 +294,16 @@ uploadBtn.addEventListener(
         const pdf =
             await pdfjsLib
                 .getDocument({
-                    data: arrayBuffer
+                    data:
+                        arrayBuffer
                 })
                 .promise;
 
 
         for (
             let pageNumber = 1;
-            pageNumber <= pdf.numPages;
+            pageNumber <=
+            pdf.numPages;
             pageNumber++
         ) {
 
@@ -307,6 +320,10 @@ uploadBtn.addEventListener(
     }
 );
 
+
+// =========================================================
+// CHANGE SYMPTOM
+// =========================================================
 
 symptomBtn.addEventListener(
     "click",
@@ -329,6 +346,10 @@ symptomBtn.addEventListener(
 );
 
 
+// =========================================================
+// CHANGE INTERVENTION
+// =========================================================
+
 interventionBtn.addEventListener(
     "click",
     async () => {
@@ -350,15 +371,16 @@ interventionBtn.addEventListener(
 );
 
 
-// ---------------------------------------------------------
-// Render PDF page
-// ---------------------------------------------------------
+// =========================================================
+// RENDER PDF PAGE
+// =========================================================
 
 async function renderPage(
     page
 ) {
 
-    const scale = 1.5;
+    const scale =
+        1.5;
 
 
     const viewport =
@@ -442,36 +464,80 @@ async function renderPage(
 
                 font:
                     item.fontName
-
             })
         );
 
 
-    extractPlannedIntervention(
-        pageData,
-        page.pageNumber
+    /*
+     * ------------------------------------------------------
+     * Extract the ACTUAL PDF drawing borders.
+     * ------------------------------------------------------
+     */
+
+    const pageBorders =
+        await extractPageBorders(
+            page
+        );
+
+
+    console.log(
+        "Page",
+        page.pageNumber,
+        "borders:",
+        pageBorders
     );
 
 
+    /*
+     * ------------------------------------------------------
+     * Planned Intervention table extraction
+     * ------------------------------------------------------
+     */
+
+    extractPlannedIntervention(
+        pageData,
+        page.pageNumber,
+        pageBorders
+    );
+
+
+    /*
+     * ------------------------------------------------------
+     * Find headers using the actual borders
+     * ------------------------------------------------------
+     */
+
     const conditionHeader =
         findConditionHeader(
-            pageData
+            pageData,
+            pageBorders
         );
 
 
     const symptomHeader =
         findSymptomHeader(
-            pageData
+            pageData,
+            pageBorders
         );
 
+        
 
     const interventionHeader =
         findInterventionHeader(
-            pageData
+            pageData,
+            pageBorders
         );
 
 
-    if (conditionHeader) {
+    /*
+     * ------------------------------------------------------
+     * CONDITION
+     * ------------------------------------------------------
+     */
+
+    if (
+        conditionHeader
+    ) {
 
         const conditionItems =
             findConditionText(
@@ -496,13 +562,27 @@ async function renderPage(
     }
 
 
-    if (interventionHeader) {
+    /*
+     * ------------------------------------------------------
+     * INTERVENTION
+     * ------------------------------------------------------
+     */
+
+    if (
+        interventionHeader
+    ) {
 
         const interventionItems =
             findInterventionText(
                 pageData,
                 interventionHeader
             );
+
+
+        console.log(
+            "Intervention header:",
+            interventionHeader
+        );
 
 
         console.log(
@@ -521,7 +601,15 @@ async function renderPage(
     }
 
 
-    if (symptomHeader) {
+    /*
+     * ------------------------------------------------------
+     * SYMPTOM
+     * ------------------------------------------------------
+     */
+
+    if (
+        symptomHeader
+    ) {
 
         const symptomItems =
             findSymptomText(
@@ -546,6 +634,12 @@ async function renderPage(
     }
 
 
+    /*
+     * ------------------------------------------------------
+     * Save everything for later editing.
+     * ------------------------------------------------------
+     */
+
     extractedPages.push({
 
         page:
@@ -554,12 +648,14 @@ async function renderPage(
         items:
             pageData,
 
+        borders:
+            pageBorders,
+
         conditionHeader,
 
         symptomHeader,
 
         interventionHeader
-
     });
 
 
@@ -570,9 +666,999 @@ async function renderPage(
 }
 
 
-// ---------------------------------------------------------
-// Parse Care Plan date
-// ---------------------------------------------------------
+// =========================================================
+// EXTRACT PDF BORDERS
+//
+// Reads the PDF's actual drawing operators.
+// =========================================================
+
+async function extractPageBorders(
+    page
+) {
+
+    const operatorList =
+        await page.getOperatorList();
+
+
+    const OPS =
+        pdfjsLib.OPS;
+
+
+    const horizontal = [];
+
+    const vertical = [];
+
+
+    let ctm = [
+        1, 0,
+        0, 1,
+        0, 0
+    ];
+
+
+    const ctmStack = [];
+
+
+    let currentPoint =
+        null;
+
+
+    let subPathStart =
+        null;
+
+
+    /*
+     * ------------------------------------------------------
+     * Add a line segment.
+     * ------------------------------------------------------
+     */
+
+    function addSegment(
+        x1,
+        y1,
+        x2,
+        y2
+    ) {
+
+        const p1 =
+            applyMatrix(
+                ctm,
+                x1,
+                y1
+            );
+
+
+        const p2 =
+            applyMatrix(
+                ctm,
+                x2,
+                y2
+            );
+
+
+        const dx =
+            Math.abs(
+                p2.x -
+                p1.x
+            );
+
+
+        const dy =
+            Math.abs(
+                p2.y -
+                p1.y
+            );
+
+
+        /*
+         * Horizontal line.
+         */
+
+        if (
+            dy <= 1 &&
+            dx >= 10
+        ) {
+
+            horizontal.push({
+
+                xStart:
+                    Math.min(
+                        p1.x,
+                        p2.x
+                    ),
+
+                xEnd:
+                    Math.max(
+                        p1.x,
+                        p2.x
+                    ),
+
+                y:
+                    (
+                        p1.y +
+                        p2.y
+                    ) / 2
+            });
+
+
+            return;
+        }
+
+
+        /*
+         * Vertical line.
+         */
+
+        if (
+            dx <= 1 &&
+            dy >= 10
+        ) {
+
+            vertical.push({
+
+                x:
+                    (
+                        p1.x +
+                        p2.x
+                    ) / 2,
+
+                yStart:
+                    Math.min(
+                        p1.y,
+                        p2.y
+                    ),
+
+                yEnd:
+                    Math.max(
+                        p1.y,
+                        p2.y
+                    )
+            });
+        }
+    }
+
+
+    /*
+     * ------------------------------------------------------
+     * Process each PDF operator.
+     * ------------------------------------------------------
+     */
+
+    for (
+        let i = 0;
+        i <
+        operatorList.fnArray.length;
+        i++
+    ) {
+
+        const fn =
+            operatorList.fnArray[i];
+
+
+        const args =
+            operatorList.argsArray[i];
+
+
+        /*
+         * SAVE
+         */
+
+        if (
+            fn === OPS.save
+        ) {
+
+            ctmStack.push(
+                ctm.slice()
+            );
+
+            continue;
+        }
+
+
+        /*
+         * RESTORE
+         */
+
+        if (
+            fn === OPS.restore
+        ) {
+
+            if (
+                ctmStack.length
+            ) {
+
+                ctm =
+                    ctmStack.pop();
+            }
+
+            continue;
+        }
+
+
+        /*
+         * TRANSFORM
+         */
+
+        if (
+            fn === OPS.transform
+        ) {
+
+            if (
+                Array.isArray(args) &&
+                args.length >= 6
+            ) {
+
+                ctm =
+                    multiplyMatrices(
+                        ctm,
+                        args
+                    );
+            }
+
+            continue;
+        }
+
+
+        /*
+         * CONSTRUCT PATH
+         */
+
+        if (
+            fn ===
+            OPS.constructPath
+        ) {
+
+            if (
+                !args ||
+                args.length < 2
+            ) {
+
+                continue;
+            }
+
+
+            const pathOps =
+                args[0];
+
+
+            const pathArgs =
+                args[1];
+
+
+            let argIndex =
+                0;
+
+
+            for (
+                const pathOp
+                of pathOps
+            ) {
+
+                /*
+                 * RECTANGLE
+                 */
+
+                if (
+                    pathOp ===
+                    OPS.rectangle
+                ) {
+
+                    const x =
+                        pathArgs[
+                            argIndex++
+                        ];
+
+
+                    const y =
+                        pathArgs[
+                            argIndex++
+                        ];
+
+
+                    const width =
+                        pathArgs[
+                            argIndex++
+                        ];
+
+
+                    const height =
+                        pathArgs[
+                            argIndex++
+                        ];
+
+
+                    const p1 =
+                        applyMatrix(
+                            ctm,
+                            x,
+                            y
+                        );
+
+
+                    const p2 =
+                        applyMatrix(
+                            ctm,
+                            x + width,
+                            y
+                        );
+
+
+                    const p3 =
+                        applyMatrix(
+                            ctm,
+                            x + width,
+                            y + height
+                        );
+
+
+                    const p4 =
+                        applyMatrix(
+                            ctm,
+                            x,
+                            y + height
+                        );
+
+
+                    addSegment(
+                        p1.x,
+                        p1.y,
+                        p2.x,
+                        p2.y
+                    );
+
+
+                    addSegment(
+                        p2.x,
+                        p2.y,
+                        p3.x,
+                        p3.y
+                    );
+
+
+                    addSegment(
+                        p3.x,
+                        p3.y,
+                        p4.x,
+                        p4.y
+                    );
+
+
+                    addSegment(
+                        p4.x,
+                        p4.y,
+                        p1.x,
+                        p1.y
+                    );
+
+
+                    currentPoint =
+                        {
+                            x:
+                                x,
+
+                            y:
+                                y
+                        };
+
+
+                    subPathStart =
+                        {
+                            x:
+                                x,
+
+                            y:
+                                y
+                        };
+
+
+                    continue;
+                }
+
+
+                /*
+                 * MOVE TO
+                 */
+
+                if (
+                    pathOp ===
+                    OPS.moveTo
+                ) {
+
+                    const x =
+                        pathArgs[
+                            argIndex++
+                        ];
+
+
+                    const y =
+                        pathArgs[
+                            argIndex++
+                        ];
+
+
+                    currentPoint =
+                        {
+                            x,
+                            y
+                        };
+
+
+                    subPathStart =
+                        {
+                            x,
+                            y
+                        };
+
+
+                    continue;
+                }
+
+
+                /*
+                 * LINE TO
+                 */
+
+                if (
+                    pathOp ===
+                    OPS.lineTo
+                ) {
+
+                    const x =
+                        pathArgs[
+                            argIndex++
+                        ];
+
+
+                    const y =
+                        pathArgs[
+                            argIndex++
+                        ];
+
+
+                    if (
+                        currentPoint
+                    ) {
+
+                        addSegment(
+                            currentPoint.x,
+                            currentPoint.y,
+                            x,
+                            y
+                        );
+                    }
+
+
+                    currentPoint =
+                        {
+                            x,
+                            y
+                        };
+
+
+                    continue;
+                }
+
+
+                /*
+                 * CURVE TO
+                 */
+
+                if (
+                    pathOp ===
+                    OPS.curveTo
+                ) {
+
+                    argIndex += 4;
+
+
+                    const x =
+                        pathArgs[
+                            argIndex++
+                        ];
+
+
+                    const y =
+                        pathArgs[
+                            argIndex++
+                        ];
+
+
+                    currentPoint =
+                        {
+                            x,
+                            y
+                        };
+
+
+                    continue;
+                }
+
+
+                /*
+                 * CURVE TO 2
+                 */
+
+                if (
+                    pathOp ===
+                    OPS.curveTo2
+                ) {
+
+                    argIndex += 2;
+
+
+                    const x =
+                        pathArgs[
+                            argIndex++
+                        ];
+
+
+                    const y =
+                        pathArgs[
+                            argIndex++
+                        ];
+
+
+                    currentPoint =
+                        {
+                            x,
+                            y
+                        };
+
+
+                    continue;
+                }
+
+
+                /*
+                 * CURVE TO 3
+                 */
+
+                if (
+                    pathOp ===
+                    OPS.curveTo3
+                ) {
+
+                    argIndex += 2;
+
+
+                    const x =
+                        pathArgs[
+                            argIndex++
+                        ];
+
+
+                    const y =
+                        pathArgs[
+                            argIndex++
+                        ];
+
+
+                    currentPoint =
+                        {
+                            x,
+                            y
+                        };
+
+
+                    continue;
+                }
+
+
+                /*
+                 * CLOSE PATH
+                 */
+
+                if (
+                    pathOp ===
+                    OPS.closePath
+                ) {
+
+                    if (
+                        currentPoint &&
+                        subPathStart
+                    ) {
+
+                        addSegment(
+                            currentPoint.x,
+                            currentPoint.y,
+                            subPathStart.x,
+                            subPathStart.y
+                        );
+                    }
+
+
+                    currentPoint =
+                        subPathStart
+                            ? {
+                                ...subPathStart
+                            }
+                            : null;
+
+
+                    continue;
+                }
+            }
+
+
+            continue;
+        }
+
+
+        /*
+         * --------------------------------------------------
+         * Some PDFs may expose rectangle directly.
+         * --------------------------------------------------
+         */
+
+        const rectangleOp =
+            OPS.rectangle ??
+            OPS.rect;
+
+
+        if (
+            rectangleOp !== undefined &&
+            fn === rectangleOp &&
+            Array.isArray(args)
+        ) {
+
+            if (
+                args.length >= 4
+            ) {
+
+                const x =
+                    args[0];
+
+
+                const y =
+                    args[1];
+
+
+                const width =
+                    args[2];
+
+
+                const height =
+                    args[3];
+
+
+                const p1 =
+                    applyMatrix(
+                        ctm,
+                        x,
+                        y
+                    );
+
+
+                const p2 =
+                    applyMatrix(
+                        ctm,
+                        x + width,
+                        y
+                    );
+
+
+                const p3 =
+                    applyMatrix(
+                        ctm,
+                        x + width,
+                        y + height
+                    );
+
+
+                const p4 =
+                    applyMatrix(
+                        ctm,
+                        x,
+                        y + height
+                    );
+
+
+                addSegment(
+                    p1.x,
+                    p1.y,
+                    p2.x,
+                    p2.y
+                );
+
+
+                addSegment(
+                    p2.x,
+                    p2.y,
+                    p3.x,
+                    p3.y
+                );
+
+
+                addSegment(
+                    p3.x,
+                    p3.y,
+                    p4.x,
+                    p4.y
+                );
+
+
+                addSegment(
+                    p4.x,
+                    p4.y,
+                    p1.x,
+                    p1.y
+                );
+            }
+        }
+    }
+
+
+    return {
+
+        horizontal:
+            mergeHorizontalBorders(
+                horizontal
+            ),
+
+        vertical:
+            mergeVerticalBorders(
+                vertical
+            )
+    };
+}
+
+
+// =========================================================
+// MATRIX HELPERS
+// =========================================================
+
+function applyMatrix(
+    matrix,
+    x,
+    y
+) {
+
+    return {
+
+        x:
+            matrix[0] * x +
+            matrix[2] * y +
+            matrix[4],
+
+        y:
+            matrix[1] * x +
+            matrix[3] * y +
+            matrix[5]
+    };
+}
+
+
+function multiplyMatrices(
+    m1,
+    m2
+) {
+
+    return [
+
+        m1[0] * m2[0] +
+        m1[2] * m2[1],
+
+        m1[1] * m2[0] +
+        m1[3] * m2[1],
+
+        m1[0] * m2[2] +
+        m1[2] * m2[3],
+
+        m1[1] * m2[2] +
+        m1[3] * m2[3],
+
+        m1[0] * m2[4] +
+        m1[2] * m2[5] +
+        m1[4],
+
+        m1[1] * m2[4] +
+        m1[3] * m2[5] +
+        m1[5]
+    ];
+}
+
+
+// =========================================================
+// MERGE HORIZONTAL BORDERS
+// =========================================================
+
+function mergeHorizontalBorders(
+    lines
+) {
+
+    const filtered =
+        lines.filter(
+            line =>
+                (
+                    line.xEnd -
+                    line.xStart
+                ) >= 25
+        );
+
+
+    filtered.sort(
+        (a, b) => {
+
+            if (
+                Math.abs(
+                    a.y - b.y
+                ) <= 1
+            ) {
+
+                return (
+                    a.xStart -
+                    b.xStart
+                );
+            }
+
+
+            return b.y - a.y;
+        }
+    );
+
+
+    const merged = [];
+
+
+    for (
+        const line
+        of filtered
+    ) {
+
+        const existing =
+            merged.find(
+                item =>
+                    Math.abs(
+                        item.y -
+                        line.y
+                    ) <= 1 &&
+                    line.xStart <=
+                        item.xEnd + 2 &&
+                    line.xEnd >=
+                        item.xStart - 2
+            );
+
+
+        if (
+            existing
+        ) {
+
+            existing.xStart =
+                Math.min(
+                    existing.xStart,
+                    line.xStart
+                );
+
+
+            existing.xEnd =
+                Math.max(
+                    existing.xEnd,
+                    line.xEnd
+                );
+
+        } else {
+
+            merged.push({
+
+                xStart:
+                    line.xStart,
+
+                xEnd:
+                    line.xEnd,
+
+                y:
+                    line.y
+            });
+        }
+    }
+
+
+    return merged;
+}
+
+
+// =========================================================
+// MERGE VERTICAL BORDERS
+// =========================================================
+
+function mergeVerticalBorders(
+    lines
+) {
+
+    const filtered =
+        lines.filter(
+            line =>
+                (
+                    line.yEnd -
+                    line.yStart
+                ) >= 20
+        );
+
+
+    filtered.sort(
+        (a, b) => {
+
+            if (
+                Math.abs(
+                    a.x - b.x
+                ) <= 1
+            ) {
+
+                return (
+                    b.yEnd -
+                    a.yEnd
+                );
+            }
+
+
+            return a.x - b.x;
+        }
+    );
+
+
+    const merged = [];
+
+
+    for (
+        const line
+        of filtered
+    ) {
+
+        const existing =
+            merged.find(
+                item =>
+                    Math.abs(
+                        item.x -
+                        line.x
+                    ) <= 1 &&
+                    line.yStart <=
+                        item.yEnd + 2 &&
+                    line.yEnd >=
+                        item.yStart - 2
+            );
+
+
+        if (
+            existing
+        ) {
+
+            existing.yStart =
+                Math.min(
+                    existing.yStart,
+                    line.yStart
+                );
+
+
+            existing.yEnd =
+                Math.max(
+                    existing.yEnd,
+                    line.yEnd
+                );
+
+        } else {
+
+            merged.push({
+
+                x:
+                    line.x,
+
+                yStart:
+                    line.yStart,
+
+                yEnd:
+                    line.yEnd
+            });
+        }
+    }
+
+
+    return merged;
+}
+
+
+// =========================================================
+// PARSE CARE PLAN DATE
+// =========================================================
 
 function parsePage(
     pageNumber,
@@ -584,7 +1670,6 @@ function parsePage(
         "Care Plan Updated",
 
         "Care Plan Complete"
-
     ];
 
 
@@ -659,7 +1744,6 @@ function parsePage(
 
                         height:
                             items[j].height
-
                     });
 
 
@@ -674,9 +1758,9 @@ function parsePage(
 }
 
 
-// ---------------------------------------------------------
-// Replace Care Plan date
-// ---------------------------------------------------------
+// =========================================================
+// REPLACE CARE PLAN DATE
+// =========================================================
 
 async function replaceCarePlanDate() {
 
@@ -756,14 +1840,14 @@ async function replaceCarePlanDate() {
                 y - 1.5,
 
             width:
-                occurrence.width + 10,
+                occurrence.width +
+                10,
 
             height:
                 fontSize,
 
             color:
-                rgb(1, 0, 0),
-
+                rgb(1, 0, 0)
         });
 
 
@@ -784,7 +1868,6 @@ async function replaceCarePlanDate() {
 
                 color:
                     rgb(0, 0, 0)
-
             }
         );
     }
@@ -797,9 +1880,9 @@ async function replaceCarePlanDate() {
 }
 
 
-// ---------------------------------------------------------
-// Change Condition text
-// ---------------------------------------------------------
+// =========================================================
+// CHANGE CONDITION
+// =========================================================
 
 async function changeConditionUnderline() {
 
@@ -814,11 +1897,6 @@ async function changeConditionUnderline() {
         return;
     }
 
-
-    /*
-     * Find the page containing
-     * the Condition header.
-     */
 
     const headerPage =
         extractedPages.find(
@@ -841,11 +1919,6 @@ async function changeConditionUnderline() {
         headerPage.conditionHeader;
 
 
-    /*
-     * Find the text underneath
-     * the Condition header.
-     */
-
     const conditionItems =
         findConditionText(
             headerPage.items,
@@ -853,7 +1926,9 @@ async function changeConditionUnderline() {
         );
 
 
-    if (!conditionItems.length) {
+    if (
+        !conditionItems.length
+    ) {
 
         alert(
             "The Condition text underneath the header could not be detected."
@@ -863,21 +1938,12 @@ async function changeConditionUnderline() {
     }
 
 
-    /*
-     * Get the existing condition.
-     */
-
     const currentCondition =
         getConditionText(
             headerPage.items,
             conditionHeader
         );
 
-
-    /*
-     * Ask what the new condition
-     * should be.
-     */
 
     const newCondition =
         prompt(
@@ -889,6 +1955,7 @@ async function changeConditionUnderline() {
     if (
         newCondition === null
     ) {
+
         return;
     }
 
@@ -897,7 +1964,9 @@ async function changeConditionUnderline() {
         newCondition.trim();
 
 
-    if (!trimmedCondition) {
+    if (
+        !trimmedCondition
+    ) {
 
         alert(
             "Please enter a Condition."
@@ -906,10 +1975,6 @@ async function changeConditionUnderline() {
         return;
     }
 
-
-    /*
-     * Load the original PDF.
-     */
 
     const file =
         fileInput.files[0];
@@ -945,10 +2010,6 @@ async function changeConditionUnderline() {
     }
 
 
-    /*
-     * Replace the Condition text.
-     */
-
     const changed =
         await replaceConditionText(
 
@@ -961,7 +2022,6 @@ async function changeConditionUnderline() {
             conditionHeader,
 
             trimmedCondition
-
         );
 
 
@@ -970,10 +2030,6 @@ async function changeConditionUnderline() {
     }
 
 
-    /*
-     * Download the edited PDF.
-     */
-
     await downloadPdf(
         pdfDoc,
         "condition-edited.pdf"
@@ -981,9 +2037,9 @@ async function changeConditionUnderline() {
 }
 
 
-// ---------------------------------------------------------
-// Change Symptom text
-// ---------------------------------------------------------
+// =========================================================
+// CHANGE SYMPTOM
+// =========================================================
 
 async function changeSymptomText() {
 
@@ -1027,7 +2083,9 @@ async function changeSymptomText() {
         );
 
 
-    if (!symptomItems.length) {
+    if (
+        !symptomItems.length
+    ) {
 
         alert(
             "The Symptom text underneath the header could not be detected."
@@ -1054,6 +2112,7 @@ async function changeSymptomText() {
     if (
         newSymptom === null
     ) {
+
         return;
     }
 
@@ -1062,7 +2121,9 @@ async function changeSymptomText() {
         newSymptom.trim();
 
 
-    if (!trimmedSymptom) {
+    if (
+        !trimmedSymptom
+    ) {
 
         alert(
             "Please enter a Symptom."
@@ -1128,9 +2189,9 @@ async function changeSymptomText() {
 }
 
 
-// ---------------------------------------------------------
-// Change Intervention text
-// ---------------------------------------------------------
+// =========================================================
+// CHANGE INTERVENTION
+// =========================================================
 
 async function changeInterventionText() {
 
@@ -1174,7 +2235,9 @@ async function changeInterventionText() {
         );
 
 
-    if (!interventionItems.length) {
+    if (
+        !interventionItems.length
+    ) {
 
         alert(
             "The Planned Intervention text underneath the header could not be detected."
@@ -1191,6 +2254,12 @@ async function changeInterventionText() {
         );
 
 
+    console.log(
+        "Current Planned Intervention:",
+        currentIntervention
+    );
+
+
     const newIntervention =
         prompt(
             "Enter the new Planned Intervention:",
@@ -1201,6 +2270,7 @@ async function changeInterventionText() {
     if (
         newIntervention === null
     ) {
+
         return;
     }
 
@@ -1209,7 +2279,9 @@ async function changeInterventionText() {
         newIntervention.trim();
 
 
-    if (!trimmedIntervention) {
+    if (
+        !trimmedIntervention
+    ) {
 
         alert(
             "Please enter a Planned Intervention."
@@ -1275,9 +2347,9 @@ async function changeInterventionText() {
 }
 
 
-// ---------------------------------------------------------
-// Download PDF
-// ---------------------------------------------------------
+// =========================================================
+// DOWNLOAD PDF
+// =========================================================
 
 async function downloadPdf(
     pdfDoc,
